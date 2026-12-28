@@ -6,6 +6,8 @@ import { pixels } from './pics';
 
 let blind = false;
 const byColour = (img: HTMLCanvasElement, x: number, y: number) => ask('colour', { photo: pixels(img), x, y });
+/** The whole item in a picture. An even backdrop, as in most shop pictures, gives the cleanest outline. */
+export const cutItem = async (img: HTMLCanvasElement) => (await ask('studio', { photo: pixels(img) })) ?? cutAt(img, 0.5, 0.5);
 /** The thing under a point of the picture (0..1 across and down). */
 export async function cutAt(img: HTMLCanvasElement, x: number, y: number) {
   if (!blind) try { const { cutAt: cut } = await import('../../vision/vision'); return await cut(img, x, y); } catch (e) { blind = true; console.warn('Cutting by colour instead.', e); }

@@ -22,14 +22,21 @@ export function bleed(p: Pic, mask: Float32Array): Pic {
 export type BackStyle = 'plain' | 'same';
 /** Is there a picture in the middle only (a print), or does the pattern run right to the sides? */
 export function guessBack(p: Pic, mask: Float32Array): BackStyle {
-  const { width: w, height: h } = p, rows: { a: number; z: number; y: number }[] = [];
-  for (let y = Math.floor(h * 0.3); y < h * 0.92; y += 4) { let a = -1, z = -1; for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; } if (z - a > w * 0.2) rows.push({ a, z, y }); }
-  let side = 0, mid = 0, n = 0;
-  for (const r of rows) {
-    const W = r.z - r.a, rough = (f: number, t: number) => { let s = 0, s2 = 0, k = 0; for (let x = r.a + W * f; x < r.a + W * t; x += 2) { const i = (r.y * w + Math.round(x)) * 4, l = p.data[i]! * 0.3 + p.data[i + 1]! * 0.59 + p.data[i + 2]! * 0.11; s += l; s2 += l * l; k++; } return k ? s2 / k - (s / k) ** 2 : 0; };
-    side += rough(0.08, 0.22) + rough(0.78, 0.92); mid += rough(0.3, 0.7) * 2; n++;
+  const { width: w, height: h } = p, step = Math.max(2, Math.round(w / 70)), edge = Math.round(w / 25), found: number[] = [];
+  const light = (x: number, y: number) => { const i = (y * w + x) * 4; return p.data[i]! * 0.3 + p.data[i + 1]! * 0.59 + p.data[i + 2]! * 0.11; };
+  const on = (x: number, y: number) => mask[y * w + x]! > 0.5;
+  for (let y = Math.floor(h * 0.3) + edge; y < h * 0.92 - edge; y += 3) {
+    let a = -1, z = -1;
+    for (let x = 0; x < w; x++) if (on(x, y)) { if (a < 0) a = x; z = x; }
+    if (z - a < w * 0.2) continue;
+    // Fine detail near the sides, away from any rim: folds and shadows are too soft to count, and a chest print never gets there.
+    for (let x = a + edge; x < z - edge; x += 3) {
+      const t = (x - a) / (z - a);
+      if ((t < 0.24 || t > 0.76) && on(x - edge, y) && on(x + edge, y) && on(x, y - edge) && on(x, y + edge)) found.push(Math.abs(light(x - step, y) + light(x + step, y) - 2 * light(x, y)));
+    }
   }
-  return n && side / mid > 0.45 && side / n > 160 ? 'same' : 'plain';
+  found.sort((a, b) => a - b);
+  return found.length > 60 && found[Math.floor(found.length * 0.75)]! > 40 ? 'same' : 'plain';
 }
 /** A plain back in the garment's own colours, row by row from its sides, so stripes carry on round. */
 export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic {

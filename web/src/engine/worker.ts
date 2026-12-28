@@ -2,6 +2,7 @@
 import { type BodyData, fit, type Fitted, type Measures, readBody } from './body';
 import { bleed, guessBack, plainBack, trim } from './cloths';
 import { colourCut } from './colourcut';
+import { studioCut } from './studio';
 import { type FaceFit, type FaceMap, fitFace, headTurn, type Landmark, mouthGap } from './face';
 import { prepareFace } from './facephoto';
 import { growHair, type HairStyle } from './hair';
@@ -72,6 +73,8 @@ const jobs = {
   },
   /** Finds an item by its colours, for browsers that can't run the recognition tool. */
   colour({ photo, x, y }: { photo: Pic; x: number; y: number }) { return colourCut(photo, x, y); },
+  /** The item in a shop picture with an even backdrop, or null when it isn't one. */
+  studio({ photo }: { photo: Pic }) { return studioCut(photo, 0.5, 0.5); },
   marks({ kind, outline }: { kind: Kind; outline: P2[] }) { return guessMarks(kind, outline); },
   /** A likely back for an item that was only photographed from the front. */
   plain({ front, outline, kind }: { front: Pic; outline: P2[]; kind: Kind }) { return plainBack(front, fill(outline, front.width, front.height), kind === 'trousers'); },
