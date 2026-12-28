@@ -7,10 +7,10 @@ export function bleed(p: Pic, mask: Float32Array): Pic {
   const { width: w, height: h } = p, out = pic(w, h);
   out.data.set(p.data);
   // Work from slightly inside the outline.
-  const m = blur(Float32Array.from(mask, (x) => (x > 0.5 ? 1 : 0)), w, h, Math.max(1, Math.round(w / 220)), 1);
+  const m = blur(Float32Array.from(mask, (x) => (x > 0.5 ? 1 : 0)), w, h, Math.max(2, Math.round(w / 120)), 1);
   const src = new Int32Array(w * h).fill(-1);
   let q: number[] = [];
-  for (let i = 0; i < w * h; i++) if (m[i]! > 0.93) { src[i] = i; q.push(i); }
+  for (let i = 0; i < w * h; i++) if (m[i]! > 0.96) { src[i] = i; q.push(i); }
   while (q.length) {
     const nx: number[] = [];
     for (const i of q) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && src[j] === -1) { src[j] = src[i]!; nx.push(j); } }

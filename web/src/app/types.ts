@@ -31,10 +31,15 @@ export type Ease = 'snug' | 'regular' | 'loose';
 /** How big an item is: how it fits its owner, or one flat width measured in cm. */
 export type Size = { how: 'fits'; ease: Ease } | { how: 'measured'; cm: number };
 export type Back = 'plain' | 'same' | 'photo';
+/** One line of a shop's size table: the body it is made for, or the item's own flat width, in cm from and to. */
+export interface SizeRow { size: string; chest?: [number, number]; waist?: [number, number]; hips?: [number, number]; width?: [number, number] }
+/** Where an item found online came from. */
+export interface From { link?: string | undefined; shop?: string | undefined }
 export interface Item {
   id: string; name: string; type: TypeId; w: number; h: number; outline: P2[]; marks: Marks; size: Size; back: Back;
   toeLeft?: boolean; heel?: number;
   added: number; worn: string[]; sample?: boolean; rev: number;
+  from?: From; sizes?: SizeRow[];
 }
 export interface FaceData { lm: Landmark[]; w: number; h: number }
 export interface Me {

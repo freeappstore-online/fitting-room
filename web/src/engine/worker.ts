@@ -10,6 +10,8 @@ import { Dresser, type ShoeShape, type Wearing } from './outfit';
 import { guessMarks, type Kind, type P2, tidy, trace } from './pattern';
 import { crop, fill, type Pic, pic } from './pixels';
 import { guessToeLeft } from './shoes';
+import { unfold } from './unfold';
+import { type Classes, isWorn, wornCut } from './worn';
 
 export interface PersonSpec { gender: number; muscle: number; want: Measures; face?: { lm: Landmark[]; w: number; h: number }; hair: HairStyle }
 let D: BodyData, map: FaceMap, dr: Dresser, fitted: Fitted | undefined, fitKey = '';
@@ -56,6 +58,17 @@ const jobs = {
     const outline = thin(line);
     const clean = fill(outline, w, h), front = bleed(t.pic, clean);
     return { front, outline, marks: kind === 'shoe' ? {} : guessMarks(kind, outline), back: kind === 'shoe' ? 'plain' as const : guessBack(t.pic, clean), toeLeft: kind === 'shoe' ? guessToeLeft(outline) : false };
+  },
+  /** Is a person wearing the clothes in this photo, and which part of it is the one item asked for? */
+  worn({ photo, classes, points, kind }: { photo: Pic; classes: Classes; points: P2[]; kind: Kind }) { return { worn: isWorn(classes, points), cut: wornCut(photo, classes, points, kind) }; },
+  /** Lays an item that somebody wears in the photo out flat. `points` are 0..1 across and down. */
+  flat({ photo, mask, points, kind }: { photo: Pic; mask: Float32Array; points: P2[]; kind: Kind }) {
+    const f = unfold(photo, mask, points.map(([x, y]): P2 => [x * photo.width, y * photo.height]), kind);
+    if (!f) return null;
+    const { width: w, height: h } = f.front, line = trace(fill(f.outline, w, h), w, h);
+    if (line.length < 20) return null;
+    const outline = thin(line);
+    return { front: f.front, outline, marks: f.marks, back: guessBack(f.front, fill(outline, w, h)), toeLeft: false, hidden: f.hidden };
   },
   /** Finds an item by its colours, for browsers that can't run the recognition tool. */
   colour({ photo, x, y }: { photo: Pic; x: number; y: number }) { return colourCut(photo, x, y); },
