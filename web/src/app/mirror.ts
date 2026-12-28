@@ -1,0 +1,100 @@
+// Keeps the 3D person in step with the app's data: body and face first, then clothes. The newest wish always wins.
+import { useSyncExternalStore } from 'react';
+import type { FacePhoto } from '../engine/facephoto';
+import type { ShoeShape } from '../engine/outfit';
+import type { RGB } from '../engine/pixels';
+import type { Stage } from '../engine/stage';
+import { ask, boot } from './engine';
+import { find, get, listen, open, picture } from './data';
+import { picOf } from './pics';
+import { cmPerPx, type FitNote, type Item, type Me, type Reading, typeOf } from './types';
+
+export interface Mirror { stage: Stage | null; busy: string | null; share: number; trouble: string | null; reading: Reading | null; notes: FitNote[]; faceColours: { skin: string; hair: string; eyes: string } | null }
+let m: Mirror = { stage: null, busy: 'Getting the fitting room ready', share: 0, trouble: null, reading: null, notes: [], faceColours: null };
+const subs = new Set<() => void>();
+const set = (p: Partial<Mirror>) => { m = { ...m, ...p }; for (const f of subs) f(); };
+export const useMirror = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => m, () => m);
+export const mirror = () => m;
+
+/** Colours are kept as "r,g,b" (0..255). */
+const toLin = (v: number) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+const toSrgb = (x: number) => Math.round(255 * Math.min(1, x <= 0.0031308 ? x * 12.92 : 1.055 * Math.max(x, 0) ** (1 / 2.4) - 0.055));
+export const linOf = (s: string): RGB => { const p = s.split(',').map(Number); return [toLin(p[0] ?? 0), toLin(p[1] ?? 0), toLin(p[2] ?? 0)]; };
+const nameOf = (c: RGB) => c.map(toSrgb).join(',');
+export const SKINS = ['244,214,196', '232,190,166', '216,166,136', '190,136,104', '156,104,74', '120,76,54', '88,56,42', '62,40,32'];
+export const HAIRS = ['24,20,20', '52,36,28', '84,56,38', '122,82,50', '168,124,76', '214,178,122', '146,62,34', '150,150,152', '226,222,214', '92,44,110', '196,70,110', '40,92,120'];
+export const EYES = ['58,38,26', '96,64,36', '110,104,58', '74,104,74', '86,124,156', '110,120,130'];
+
+let faceKey = '', facePhoto: FacePhoto | undefined, personKey = '', running = false, again = false, started = false;
+const key = (i: Item) => `${i.id}@${i.rev}`;
+
+async function person(stage: Stage, me: Me) {
+  const pk = JSON.stringify([me.gender, me.muscle, me.height, me.weight, me.chest, me.waist, me.hips, me.inseam, me.photo, me.faceRev, me.hair, me.hairColour, me.skin, me.eyes]);
+  if (pk === personKey) return false;
+  set({ busy: m.reading ? 'Updating your shape' : 'Shaping your 3D body', share: 0 });
+  const fk = me.face ? String(me.faceRev) : '';
+  if (fk !== faceKey) {
+    facePhoto = undefined;
+    const b = me.face && await picture('face');
+    if (me.face && b) { facePhoto = await ask('face', { photo: await picOf(b), lm: me.face.lm }); set({ faceColours: { skin: nameOf(facePhoto.skin), hair: nameOf(facePhoto.hair), eyes: nameOf(facePhoto.iris) } }); } else set({ faceColours: null });
+    faceKey = fk;
+  }
+  const p = await ask('person', {
+    gender: me.gender, muscle: me.muscle, hair: me.hair, ...(me.face && facePhoto ? { face: me.face } : {}),
+    want: Object.fromEntries(Object.entries({ height: me.height, weight: me.weight, chest: me.chest, waist: me.waist, hips: me.hips, inseam: me.inseam, ...me.photo }).filter(([k, v]) => v !== undefined && !(k.startsWith('chest') && k !== 'chest' && me.chest) && !(k.startsWith('waist') && k !== 'waist' && me.waist) && !(k.startsWith('hips') && k !== 'hips' && me.hips))) as { height: number },
+  });
+  stage.setPerson({ ...p, height: me.height }, {
+    skin: me.skin ? linOf(me.skin) : facePhoto?.skin ?? linOf(SKINS[2]!), hair: me.hairColour ? linOf(me.hairColour) : facePhoto?.hair ?? linOf(HAIRS[1]!), iris: me.eyes ? linOf(me.eyes) : facePhoto?.iris ?? linOf(EYES[1]!),
+    face: facePhoto, scalp: me.hair === 'none' ? 0 : me.hair === 'buzz' ? 0.75 : 0.92,
+  });
+  personKey = pk; set({ reading: p.read });
+  return true;
+}
+let lookKey = '';
+async function clothes(stage: Stage, force: boolean) {
+  const { wears, pose } = get(), r = m.reading; if (!r) return;
+  const on = wears.flatMap((w) => { const it = find(w.id); return it ? [{ w, it, t: typeOf(it.type) }] : []; });
+  const lk = JSON.stringify([pose, on.map(({ w, it }) => [key(it), w.tucked])]);
+  if (!force && lk === lookKey) return;
+  const names = on.length ? `Putting on ${on.length === 1 ? on[0]!.it.name : `${on.length} items`}` : 'Standing up';
+  set({ busy: names, share: 0.05 });
+  for (const { it } of on) if (!stage.hasCloth(key(it))) {
+    const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
+    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined });
+  }
+  const shoe = on.find((x) => x.t.kind === 'shoe')?.it;
+  const garments = on.flatMap(({ w, it, t }) => (t.kind === 'shoe' ? [] : [{ shape: { id: it.id, kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, r) }, tucked: !!w.tucked, outer: t.group === 'outer' }]));
+  const shoes: ShoeShape | undefined = shoe && { id: shoe.id, outline: shoe.outline, w: shoe.w, h: shoe.h, toeLeft: !!shoe.toeLeft, length: r.shoe + 1.4, ...(shoe.heel !== undefined ? { heel: shoe.heel } : {}), ...(shoe.type === 'sandals' ? { open: true } : {}) };
+  const L = await ask('dress', { clothes: garments, ...(shoes ? { shoes } : {}), pose }, (a, b) => set({ share: Math.max(0.05, a / b) }));
+  stage.setLook(L, (id) => { const it = find(id); return it ? key(it) : id; }, on.some((x) => x.t.group === 'bottoms' || x.t.group === 'dresses'));
+  lookKey = lk;
+  set({ notes: L.clothes.map((c) => ({ id: c.id, parts: c.report, measured: find(c.id)?.size.how === 'measured' })) });
+}
+async function run() {
+  if (running) { again = true; return; }
+  running = true;
+  try {
+    do {
+      again = false;
+      const stage = m.stage; if (!stage) break;
+      const changed = await person(stage, get().me);
+      if (again && changed && lookKey) { lookKey = ''; continue; }
+      await clothes(stage, changed || !lookKey);
+    } while (again);
+    set({ busy: null, share: 1, trouble: null });
+  } catch (e) { personKey = ''; lookKey = ''; set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view stopped. Try again.' }); }
+  running = false;
+}
+/** Starts the 3D view the first time a screen needs it. */
+export async function start() {
+  if (started) return;
+  started = true;
+  try {
+    set({ trouble: null, busy: 'Getting the fitting room ready' });
+    const [raw, S] = await Promise.all([boot(), import('../engine/stage'), open()]);
+    set({ stage: new S.Stage(raw) });
+    listen(() => void run());
+    await run();
+  } catch (e) { started = false; set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view could not start.' }); }
+}
+export const retry = () => { if (m.stage) void run(); else void start(); };

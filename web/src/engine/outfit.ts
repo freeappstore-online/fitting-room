@@ -1,0 +1,128 @@
+// Dresses the figure in a whole outfit, inner layers first, and hands back plain arrays to draw.
+import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
+import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
+import { normals as normalsOf, type V3 } from './math';
+import { makePattern, type Kind, type Marks, type P2, type Pattern } from './pattern';
+import { makeShoe, type Shoe } from './shoes';
+
+export interface GarmentShape { id: string; kind: Kind; outline: P2[]; marks: Marks; w: number; h: number; cmPerPx: number }
+export interface ShoeShape { id: string; outline: P2[]; w: number; h: number; toeLeft: boolean; heel?: number; open?: boolean; length: number }
+export interface Wearing { shape: GarmentShape; tucked?: boolean; outer?: boolean }
+export interface Drawn { id: string; pos: Float32Array; nor: Float32Array; uv: Float32Array; tri: Uint16Array; back: Uint8Array; hide: Float32Array; report: Fitting[]; stretch: number }
+export interface DrawnShoe { id: string; pos: Float32Array; nor: Float32Array; uv: Float32Array; tri: Uint16Array; sole: Float32Array }
+export interface Look { Q: Float32Array; eyes: [V3, V3]; head: Float64Array; hidden: Uint8Array; hiddenBasics: Uint8Array; clothes: Drawn[]; shoes?: DrawnShoe; covers: boolean; tall: number }
+
+const rank = (w: Wearing) => (w.outer ? 4 : w.shape.kind === 'trousers' || w.shape.kind === 'skirt' ? 2 : w.tucked ? 1 : 3);
+
+export class Dresser {
+  readonly tape: Tape;
+  private who!: Dummy; private rest!: Float32Array;
+  private patterns = new Map<string, Pattern>(); private worn = new Map<string, Worn>(); private poses = new Map<string, Posed>(); private shoeMade = new Map<string, Shoe>();
+  constructor(readonly D: BodyData) { this.tape = new Tape(D); }
+  /** Sets the body: its shape, and the moves that give it the person's face. */
+  person(f: { shape: Fitted['shape']; scale: number }, move?: Float32Array): Float32Array {
+    this.rest = build(this.D, f);
+    if (move) for (let i = 0; i < move.length; i++) this.rest[i] = this.rest[i]! + move[i]!;
+    this.who = dummy(this.D, this.tape, this.rest);
+    this.worn.clear(); this.poses.clear();
+    return this.rest;
+  }
+  forget(id: string) { for (const m of [this.patterns, this.worn, this.shoeMade]) for (const k of [...m.keys()]) if (k.startsWith(id + '|')) m.delete(k); }
+  private key(s: GarmentShape) { return `${s.id}|${s.kind}|${s.cmPerPx.toFixed(5)}|${Object.values(s.marks).flat().map((x) => Math.round(x)).join()}|${s.outline.length}`; }
+  private pattern(s: GarmentShape) { const k = this.key(s); let p = this.patterns.get(k); if (!p) { p = makePattern(s.kind, s.outline, s.marks, s.w, s.h, s.cmPerPx); this.patterns.set(k, p); } return p; }
+  private shoe(s: ShoeShape) { const k = `${s.id}|${s.length}|${s.heel}|${s.toeLeft}`; let p = this.shoeMade.get(k); if (!p) { p = makeShoe(s.outline, s.w, s.h, s); this.shoeMade.set(k, p); } return p; }
+
+  dress(clothes: Wearing[], shoes: ShoeShape | undefined, poseName = 'stand', tick: (done: number, of: number) => void = () => undefined): Look {
+    const { D, tape } = this, base: Pose = POSES[poseName] ?? POSES.stand!, made = shoes && this.shoe(shoes);
+    const foot = this.footLength(), drop = made ? Math.max(made.heel - made.fore - 0.8, 0) : 0;
+    const pose: Pose = { ...base, heel: made ? (Math.asin(Math.min(drop / (foot * 0.72), 0.85)) * 180) / Math.PI : 0 };
+    const lift = made ? made.fore : 0, pk = JSON.stringify([pose, lift]);
+    let to = this.poses.get(pk);
+    if (!to) { to = posed(this.who, pose, [], lift, false); if (this.poses.size > 3) this.poses.clear(); this.poses.set(pk, to); }
+    const Q = to.Q, hidden = new Uint8Array(D.nBody), hiddenBasics = new Uint8Array(D.nTights);
+    const list = [...clothes].sort((a, b) => rank(a) - rank(b)), total = list.length + 1;
+    tick(0, total);
+    const F = to.field.copy(), here: Posed = { ...to, field: F };
+    let drawnShoe: DrawnShoe | undefined;
+    if (made && shoes) {
+      drawnShoe = this.pair(made, shoes.id, Q);
+      if (!shoes.open) for (let i = 0; i < D.nBody; i++) {
+        let f = 0;
+        for (let k = 0; k < 4; k++) if (/foot|toe|lowerleg/.test(D.bones[D.bi[i * 4 + k]!]!)) f += D.bw[i * 4 + k]!;
+        if (f > 160 && Q[i * 3 + 1]! < made.top - 1.2) hidden[i] = 1;
+      }
+      // Tall boots go over the trousers, everything else goes under them.
+      if (made.top < 22) F.addSurface(drawnShoe.pos, drawnShoe.nor, 0, drawnShoe.pos.length / 3, 2, 1, 0);
+    }
+    const tights = Q.slice(D.nBody * 3, (D.nBody + D.nTights) * 3), tightsN = normalsOf(tights, D.ttri);
+    const done: { p: Pattern; w: Worn; X: Float32Array; N: Float32Array; hide: Uint8Array; id: string }[] = [];
+    list.forEach((it, n) => {
+      const p = this.pattern(it.shape), k = this.key(it.shape);
+      let w = this.worn.get(k);
+      if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
+      const { X, N } = settle(p, w, here, 60);
+      covered(Q, to!.N, D.nBody, X, p.edge, hidden);
+      covered(tights, tightsN, D.nTights, X, p.edge, hiddenBasics, 1.6, 3.4, 3);
+      const hide = new Uint8Array(w.m.n);
+      if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
+      for (const d of done) covered(d.X, d.N, d.hide.length, X, p.edge, d.hide, 1.4, 4);
+      done.push({ p, w, X, N, hide, id: it.shape.id });
+      if (n < list.length - 1) { const l: Layer = { pos: X, nor: N, inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
+      tick(n + 1, total);
+    });
+    const J = D.nBody + D.nTights + 2 * D.bones.length;
+    return {
+      Q, eyes: [tape.at(Q, J), tape.at(Q, J + 1)], head: to.M[D.bones.indexOf('head')]!, hidden, hiddenBasics, shoes: drawnShoe,
+      covers: clothes.some((c) => c.shape.kind !== 'trousers' && c.shape.kind !== 'skirt'), tall: lift + drop,
+      clothes: done.map(({ p, w, X, N, hide, id }) => {
+        const n = p.draw.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), h = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const s = p.draw[i]!; for (let c = 0; c < 3; c++) { pos[i * 3 + c] = X[s * 3 + c]!; nor[i * 3 + c] = N[s * 3 + c]!; } h[i] = hide[s]!; }
+        let st = 0;
+        for (let l = 0; l < w.m.r.length; l++) { const a = w.m.e[l * 2]! * 3, b = w.m.e[l * 2 + 1]! * 3; st += Math.hypot(X[a]! - X[b]!, X[a + 1]! - X[b + 1]!, X[a + 2]! - X[b + 2]!) / w.real[l]!; }
+        return { id, pos, nor, uv: p.uv, tri: p.tri, back: p.back, hide: h, report: w.report, stretch: st / w.m.r.length };
+      }),
+    };
+  }
+  /** Where the basics go on this body. */
+  basics() {
+    const r = this.tape.read(this.rest), hip = this.tape.bone(this.rest, 'upperleg01.L'), knee = this.tape.bone(this.rest, 'lowerleg01.L'), sh = this.tape.bone(this.rest, 'upperarm01.L');
+    return { shoulderY: r.shoulderY, crotchY: r.crotchY, shoulderX: sh[0], hem: hip[1] + (knee[1] - hip[1]) * 0.36, chestY: r.chestY, sideZ: sh[2] };
+  }
+  /** Foot length of the body as built, cm. */
+  footLength(): number {
+    const D = this.D, P = this.rest;
+    let a = 1e9, b = -1e9;
+    for (let i = 0; i < D.nBody; i++) if (P[i * 3 + 1]! < 5 && P[i * 3]! > 0) { a = Math.min(a, P[i * 3 + 2]!); b = Math.max(b, P[i * 3 + 2]!); }
+    return b - a;
+  }
+  /** Stands a shoe under each foot, the right one mirrored. */
+  private pair(s: Shoe, id: string, Q: Float32Array): DrawnShoe {
+    const D = this.D, n = s.pos.length / 3, pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), sole = new Float32Array(n * 2), tri = new Uint16Array(s.tri.length * 2);
+    ([1, -1] as const).forEach((sg, f) => {
+      const side = sg > 0 ? '.L' : '.R', mine: number[] = [];
+      for (let i = 0; i < D.nBody; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) { const b = D.bones[D.bi[i * 4 + k]!]!; if (b.endsWith(side) && /foot|toe/.test(b)) w += D.bw[i * 4 + k]!; }
+        if (w > 150) mine.push(i * 3);
+      }
+      // The foot's own middle and long axis, seen from above.
+      const an: V3 = [0, 0, 0]; let xx = 0, xz = 0, zz = 0;
+      for (const i of mine) { an[0] += Q[i]! / mine.length; an[2] += Q[i + 2]! / mine.length; }
+      for (const i of mine) { const x = Q[i]! - an[0], z = Q[i + 2]! - an[2]; xx += x * x; xz += x * z; zz += z * z; }
+      const turn = 0.5 * Math.atan2(2 * xz, zz - xx), tx = Math.sin(turn), tz = Math.cos(turn);
+      // How far the foot reaches along its own direction.
+      let lo = 1e9, hi = -1e9;
+      for (const i of mine) { const u = (Q[i]! - an[0]) * tx + (Q[i + 2]! - an[2]) * tz; lo = Math.min(lo, u); hi = Math.max(hi, u); }
+      const off = (lo + hi) / 2 - s.length / 2 + 0.2;
+      for (let i = 0; i < n; i++) {
+        const u = s.pos[i * 3]! + off, v = s.pos[i * 3 + 2]! * sg, o = (f * n + i) * 3;
+        // Outside of the foot is away from the body's middle.
+        pos[o] = an[0] + tx * u + tz * v; pos[o + 1] = s.pos[i * 3 + 1]!; pos[o + 2] = an[2] + tz * u - tx * v;
+        uv[(f * n + i) * 2] = s.uv[i * 2]!; uv[(f * n + i) * 2 + 1] = s.uv[i * 2 + 1]!; sole[f * n + i] = s.sole[i]!;
+      }
+      for (let t = 0; t < s.tri.length; t += 3) { const o = f * s.tri.length + t, a = s.tri[t]! + f * n, b = s.tri[t + 1]! + f * n, c = s.tri[t + 2]! + f * n; tri[o] = a; tri[o + 1] = sg > 0 ? b : c; tri[o + 2] = sg > 0 ? c : b; }
+    });
+    const nor = normalsOf(pos, tri);
+    return { id, pos, nor, uv, tri, sole };
+  }
+}

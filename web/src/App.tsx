@@ -1,78 +1,70 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { initApp } from "@freeappstore/sdk";
-import { type NavItem, PageHeader, Shell } from "@freeappstore/sdk/ui";
+import { type ReactNode, useEffect, useState } from 'react';
+import { initApp } from '@freeappstore/sdk';
+import { type NavItem, type SettingDefinition, Shell, useToast } from '@freeappstore/sdk/ui';
+import { open, useData } from './app/data';
+import { Icon, IconButton, says } from './ui/bits';
+import { BodyScan } from './ui/BodyScan';
+import { FaceScan } from './ui/FaceScan';
+import { ItemScreen } from './ui/ItemScreen';
+import { MeScreen } from './ui/Me';
+import { type Go, MirrorScreen, sharePicture } from './ui/MirrorScreen';
+import { Outfits } from './ui/Outfits';
+import { Scan } from './ui/Scan';
+import { Wardrobe } from './ui/Wardrobe';
 
-// "fitting-room" is replaced by the CLI scaffold or deployment flow with this app's id.
-export const fas = initApp({ appId: "fitting-room" });
+export const fas = initApp({ appId: 'fitting-room' });
 
-// The app's screens. Shell renders them as icon + word tabs with the current
-// screen highlighted: a bottom tab bar on phones and tablets (navPlacement="bottom",
-// below 1024px, where PageHeader titles hide visually), the topbar on computers.
-// The app's name shows in the 16px bottom bar of an installed app.
-// Add one entry per primary screen; `title` becomes the browser tab title.
-// Settings and About are not screens: they live behind the topbar's settings
-// button (Shell's built-in Settings page, `about` at its bottom).
 const NAV: NavItem[] = [
-  { label: "Home", href: "/", title: "fitting-room", icon: <Icon d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" /> },
-  { label: "List", href: "/list", title: "List — fitting-room", icon: <Icon d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /> },
-  { label: "Stats", href: "/stats", title: "Stats — fitting-room", icon: <Icon d="M4 20V10M10 20V4M16 20v-7M22 20H2" /> },
+  { label: 'Mirror', href: '/', title: 'Fitting Room', icon: <Icon name="mirror" /> },
+  { label: 'Wardrobe', href: '/wardrobe', title: 'Wardrobe — Fitting Room', icon: <Icon name="hanger" /> },
+  { label: 'Outfits', href: '/outfits', title: 'Outfits — Fitting Room', icon: <Icon name="outfits" /> },
+  { label: 'Me', href: '/me', title: 'Me — Fitting Room', icon: <Icon name="me" /> },
 ];
+const SETTINGS: SettingDefinition[] = [{ key: 'units', label: 'Sizes in', type: 'select', options: [{ value: 'cm', label: 'Centimetres and kilograms' }, { value: 'inches', label: 'Inches and pounds' }], default: 'cm' }];
 
-// The component for each NAV href. Unknown paths show Home.
-const SCREENS: Record<string, () => ReactNode> = { "/": Home, "/list": List, "/stats": Stats };
+function screen(path: string, go: Go): ReactNode {
+  if (path.startsWith('/item/')) return <ItemScreen id={decodeURIComponent(path.slice(6))} go={go} />;
+  switch (path) {
+    case '/wardrobe': return <Wardrobe go={go} />;
+    case '/outfits': return <Outfits go={go} />;
+    case '/me': return <MeScreen go={go} />;
+    case '/me/face': return <FaceScan go={go} />;
+    case '/me/shape': return <BodyScan go={go} />;
+    case '/add': return <Scan go={go} />;
+    default: return <MirrorScreen go={go} />;
+  }
+}
+/** Where the back button of an inner screen leads. */
+const parent = (path: string) => (path.startsWith('/me/') ? '/me' : path === '/add' || path.startsWith('/item/') ? '/wardrobe' : null);
 
+function Share() {
+  const d = useData(), toast = useToast();
+  return <IconButton icon="share" label="Share a picture" disabled={!d.wears.length} onClick={() => void sharePicture().catch((e: unknown) => toast.show(says(e)))} />;
+}
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
-
-  // Keep the screen in step with the browser's back and forward buttons.
   useEffect(() => {
+    void open();
     const sync = () => setPath(window.location.pathname);
-    window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, []);
-
-  // Nav clicks switch screens without a page load. Shell scrolls to the top
-  // and moves focus to the new screen's PageHeader.
-  const navigate = (href: string) => {
-    window.history.pushState(null, "", href);
-    setPath(window.location.pathname);
-  };
-
-  const Screen = SCREENS[path] ?? Home;
-
-  // No account: the topbar's settings icon opens Settings (your preferences, theme,
-  // text size, install, About). Declare preferences with the settings prop and read
-  // them with useSetting(key). Add signIn only when a feature needs an account.
-  // The 16px bottom bar shows the app's name with "Install app" (worded per
-  // device) in a browser tab, and with the app's address once installed.
+  const go = (href: string) => { window.history.pushState(null, '', href); setPath(window.location.pathname); window.scrollTo(0, 0); };
+  const up = parent(path), wide = path === '/' || path === '/me';
   return (
-    <Shell app={fas} appName={"fitting-room"} nav={NAV} navPlacement="bottom" onNavigate={navigate} about={ABOUT}>
-      <div className="mx-auto w-full max-w-3xl p-4 sm:p-8">
-        <Screen />
-      </div>
+    <Shell app={fas} appName="Fitting Room" nav={NAV} navPlacement="bottom" onNavigate={go} settings={SETTINGS} about={<About />}
+      headerActions={up ? <IconButton icon="back" label="Back" onClick={() => go(up)} /> : path === '/' ? <Share /> : undefined}>
+      <div className={`mx-auto w-full px-4 pt-2 pb-8 sm:px-8 sm:pt-6 ${wide ? 'max-w-3xl lg:max-w-6xl' : 'max-w-3xl'}`}>{screen(path, go)}</div>
     </Shell>
   );
 }
-
-const ABOUT = "fitting-room is a free app on FreeAppStore.";
-
-// A 20px stroke icon for a nav item. Decorative: the label names the screen.
-function Icon({ d }: { d: string }) {
+function About() {
   return (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
+    <div className="space-y-2">
+      <p>Fitting Room dresses a 3D version of you in your own clothes. It is a free app on <a href="https://freeappstore.online" className="font-semibold text-accent underline">FreeAppStore</a>.</p>
+      <p><strong>Your photos stay on this device.</strong> Your face, body and clothes are found and cut out by the app itself, on your phone. Nothing is uploaded.</p>
+      <p><strong>It shows the look, not a promise of fit.</strong> The front comes from your photo, the sides and most backs are worked out, and cloth is treated as slightly soft and not very stretchy. Room and tightness are only as good as the sizes you type in.</p>
+      <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models.</p>
+    </div>
   );
-}
-
-function Home() {
-  return <PageHeader title={"Welcome to fitting-room"} description="Edit web/src/App.tsx to get started." />;
-}
-
-function List() {
-  return <PageHeader title="List" description="A sample screen. Replace it with one of your app's screens, or remove it from NAV." />;
-}
-
-function Stats() {
-  return <PageHeader title="Stats" description="A sample screen. Replace it with one of your app's screens, or remove it from NAV." />;
 }

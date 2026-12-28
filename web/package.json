@@ -10,22 +10,28 @@
     "generate:icons": "pwa-assets-generator --manifest=false"
   },
   "dependencies": {
+    "@freeappstore/sdk": "^0.22.28",
+    "@mediapipe/tasks-vision": "0.10.35",
+    "delaunator": "^5.0.1",
     "react": "^19",
     "react-dom": "^19",
-    "@freeappstore/sdk": "^0.22.28"
+    "three": "0.162.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1",
+    "@types/delaunator": "^5.0.3",
+    "@types/node": "^22.20.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "0.162.0",
+    "@vite-pwa/assets-generator": "1.0.4",
     "@vitejs/plugin-react": "^4.3",
-    "tailwindcss": "^4.1",
-    "typescript": "^5.7",
-    "@types/node": "^22.20.2",
     "happy-dom": "^20.14.5",
-    "vitest": "^4.1.11",
+    "tailwindcss": "^4.1",
+    "tsx": "^4",
+    "typescript": "^5.7",
     "vite": "^6",
     "vite-plugin-pwa": "^1.0",
-    "@vite-pwa/assets-generator": "1.0.4"
+    "vitest": "^4.1.11"
   }
 }

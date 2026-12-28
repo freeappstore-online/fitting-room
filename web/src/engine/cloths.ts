@@ -1,0 +1,76 @@
+// Pictures for the cloth: the front from the photo, its edges carried outwards, and a likely back.
+import { blur, crop, type Pic, pic } from './pixels';
+import type { P2 } from './pattern';
+
+/** Spreads the garment's own colours past its outline, so no background shows at the seams. */
+export function bleed(p: Pic, mask: Float32Array): Pic {
+  const { width: w, height: h } = p, out = pic(w, h);
+  out.data.set(p.data);
+  // Work from slightly inside the outline.
+  const m = blur(Float32Array.from(mask, (x) => (x > 0.5 ? 1 : 0)), w, h, Math.max(1, Math.round(w / 220)), 1);
+  const src = new Int32Array(w * h).fill(-1);
+  let q: number[] = [];
+  for (let i = 0; i < w * h; i++) if (m[i]! > 0.93) { src[i] = i; q.push(i); }
+  while (q.length) {
+    const nx: number[] = [];
+    for (const i of q) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && src[j] === -1) { src[j] = src[i]!; nx.push(j); } }
+    q = nx;
+  }
+  for (let i = 0; i < w * h; i++) { const s = src[i]!; if (s >= 0) for (let c = 0; c < 3; c++) out.data[i * 4 + c] = p.data[s * 4 + c]!; out.data[i * 4 + 3] = 255; }
+  return out;
+}
+export type BackStyle = 'plain' | 'same';
+/** Is there a picture in the middle only (a print), or does the pattern run right to the sides? */
+export function guessBack(p: Pic, mask: Float32Array): BackStyle {
+  const { width: w, height: h } = p, rows: { a: number; z: number; y: number }[] = [];
+  for (let y = Math.floor(h * 0.3); y < h * 0.92; y += 4) { let a = -1, z = -1; for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; } if (z - a > w * 0.2) rows.push({ a, z, y }); }
+  let side = 0, mid = 0, n = 0;
+  for (const r of rows) {
+    const W = r.z - r.a, rough = (f: number, t: number) => { let s = 0, s2 = 0, k = 0; for (let x = r.a + W * f; x < r.a + W * t; x += 2) { const i = (r.y * w + Math.round(x)) * 4, l = p.data[i]! * 0.3 + p.data[i + 1]! * 0.59 + p.data[i + 2]! * 0.11; s += l; s2 += l * l; k++; } return k ? s2 / k - (s / k) ** 2 : 0; };
+    side += rough(0.08, 0.22) + rough(0.78, 0.92); mid += rough(0.3, 0.7) * 2; n++;
+  }
+  return n && side / mid > 0.45 && side / n > 160 ? 'same' : 'plain';
+}
+/** A plain back in the garment's own colours, row by row from its sides, so stripes carry on round. */
+export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic {
+  const { width: w, height: h } = front, out = pic(w, h);
+  const col = new Float32Array(h * 3), has = new Uint8Array(h);
+  for (let y = 0; y < h; y++) {
+    let a = -1, z = -1;
+    for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; }
+    if (z - a < w * 0.08) continue;
+    const c: number[][] = [[], [], []];
+    for (const [f, t] of [[0.1, 0.2], [0.8, 0.9]] as const) for (let x = a + (z - a) * f; x < a + (z - a) * t; x++) { const i = (y * w + Math.round(x)) * 4; if (mask[i / 4]! > 0.5) for (let k = 0; k < 3; k++) c[k]!.push(front.data[i + k]!); }
+    if (c[0]!.length < 3) continue;
+    for (let k = 0; k < 3; k++) { c[k]!.sort((p, q) => p - q); col[y * 3 + k] = c[k]![c[k]!.length >> 1]!; }
+    has[y] = 1;
+  }
+  let last = has.indexOf(1);
+  if (last < 0) return front;
+  for (let y = 0; y < last; y++) for (let k = 0; k < 3; k++) col[y * 3 + k] = col[last * 3 + k]!;
+  for (let y = last; y < h; y++) if (has[y]) last = y; else for (let k = 0; k < 3; k++) col[y * 3 + k] = col[last * 3 + k]!;
+  // Fine weave and soft folds come from the front's own light and dark, blurred so prints vanish.
+  const L = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) L[i] = front.data[i * 4]! * 0.3 + front.data[i * 4 + 1]! * 0.59 + front.data[i * 4 + 2]! * 0.11;
+  void bottom;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, n = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1, g = 1 + (n - 0.5) * 0.05 + 0.025 * Math.sin(x / (w * 0.045) + Math.sin(y / (h * 0.09)) * 1.4);
+    for (let k = 0; k < 3; k++) out.data[i * 4 + k] = col[y * 3 + k]! * g;
+    out.data[i * 4 + 3] = 255;
+  }
+  void L;
+  return out;
+}
+/** Trims a photo and its mask to the garment, at most `size` pixels on the long side. */
+export function trim(p: Pic, mask: Float32Array, size = 1024): { pic: Pic; mask: Float32Array; map: (q: P2) => P2; scale: number } | null {
+  const { width: w, height: h } = p;
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < x0) return null;
+  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.04) + 2;
+  x0 -= pad; y0 -= pad; x1 += pad + 1; y1 += pad + 1;
+  const bw = x1 - x0, bh = y1 - y0, k = Math.min(1, size / Math.max(bw, bh)), W = Math.round(bw * k), H = Math.round(bh * k);
+  const c = crop(p, x0, y0, bw, bh, W, H), m = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = Math.round(x0 + (x + 0.5) / k - 0.5), v = Math.round(y0 + (y + 0.5) / k - 0.5); m[y * W + x] = u >= 0 && v >= 0 && u < w && v < h ? mask[v * w + u]! : 0; }
+  return { pic: c, mask: m, map: (q) => [(q[0] - x0) * k, (q[1] - y0) * k], scale: k };
+}

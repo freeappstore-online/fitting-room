@@ -54,25 +54,25 @@
 
 @layer base {
 :root {
-  --paper: #ffffff;
-  --ink: #1a1a1a;
-  --muted: #6b7280;
-  --line: #e5e7eb;
-  --line-strong: #d1d5db;
-  --panel: #f9fafb;
-  --success: #16a34a;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --accent: #2563eb;
-  --paper-deep: #f3f4f6;
+  --paper: #fbf8f4;
+  --ink: #1f1b18;
+  --muted: #6b625b;
+  --line: #e8e0d7;
+  --line-strong: #cfc3b6;
+  --panel: #f2ebe2;
+  --success: #1f7a45;
+  --warning: #a35a00;
+  --danger: #c02626;
+  --accent: #8f2d3f;
+  --paper-deep: #e6dbcf;
   --ink-strong: var(--ink);
-  --panel-glass: rgba(255, 255, 255, 0.72);
+  --panel-glass: rgba(251, 248, 244, 0.82);
   --popover: var(--paper);
   --scrim: rgba(0, 0, 0, 0.5);
-  --accent-soft: #dbeafe;
-  --accent-deep: #1e40af;
+  --accent-soft: #f5dfe2;
+  --accent-deep: #6d1f2e;
   --accent-hover: var(--accent-deep);
-  --sky: #0284c7;
+  --sky: #1c6fa8;
   --sky-soft: #e0f2fe;
   --sky-deep: #075985;
   --mint: #059669;
@@ -94,21 +94,21 @@
    or the user picks dark in the Shell's theme toggle. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0f0f0f;
-  --ink: #f5f5f5;
-  --muted: #9ca3af;
-  --line: #2d2d2d;
-  --line-strong: #404040;
-  --panel: #1a1a1a;
-  --success: #22c55e;
-  --warning: #fbbf24;
-  --danger: #ef4444;
-  --paper-deep: #0a0a0a;
-  --panel-glass: rgba(26, 26, 26, 0.8);
-  --accent: #60a5fa;
-  --accent-soft: #172554;
-  --accent-deep: #bfdbfe;
-  --sky: #38bdf8;
+  --paper: #171312;
+  --ink: #f6f0ea;
+  --muted: #b3a79d;
+  --line: #332b28;
+  --line-strong: #574a45;
+  --panel: #231d1b;
+  --success: #5fce8c;
+  --warning: #f0b354;
+  --danger: #ff8d85;
+  --paper-deep: #0f0c0b;
+  --panel-glass: rgba(35, 29, 27, 0.82);
+  --accent: #f09aa8;
+  --accent-soft: #45202a;
+  --accent-deep: #ffd3da;
+  --sky: #7cc4f2;
   --sky-soft: #082f49;
   --sky-deep: #bae6fd;
   --mint: #34d399;

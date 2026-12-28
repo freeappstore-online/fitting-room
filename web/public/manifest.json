@@ -1,10 +1,10 @@
 {
-  "name": "fitting-room",
-  "short_name": "fitting-room",
+  "name": "Fitting Room",
+  "short_name": "Fitting Room",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#fbf8f4",
+  "theme_color": "#8f2d3f",
   "orientation": "any",
   "id": "/",
   "scope": "/",
@@ -28,5 +28,9 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "description": "Try your own clothes on a 3D you",
+  "categories": [
+    "lifestyle"
   ]
 }
