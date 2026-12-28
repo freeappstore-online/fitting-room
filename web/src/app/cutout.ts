@@ -1,4 +1,6 @@
 // Finding clothes and people in a photo: with the recognition tool, or by colour where a browser can't run it.
+import type { P2 } from '../engine/pattern';
+import type { Classes } from '../engine/worn';
 import { ask } from './engine';
 import { pixels } from './pics';
 
@@ -16,4 +18,16 @@ export async function findPerson(img: HTMLCanvasElement) {
   if (p.mask) return { points: p.points, mask: p.mask };
   const at = (k: 'x' | 'y') => (p.points[11]![k] + p.points[12]![k] + p.points[23]![k] + p.points[24]![k]) / 4;
   return { points: p.points, mask: await byColour(img, at('x'), at('y')) };
+}
+export interface Wearer { points: P2[]; classes: Classes }
+/** Somebody wearing the clothes in a photo: where their body is, and what is cloth and what is skin. */
+export async function findWearer(img: HTMLCanvasElement): Promise<Wearer | null> {
+  const v = await import('../../vision/vision'), p = await v.findPerson(img);
+  return p && { points: p.points.map((q): P2 => [q.x, q.y]), classes: await v.clothesIn(img) };
+}
+/** Any mask laid over a photo of W by H, 0..1. */
+export function overlay(m: { data: Float32Array | Uint8Array; w: number; h: number }, W: number, H: number, scale = 1): Float32Array {
+  const o = new Float32Array(W * H);
+  for (let y = 0, i = 0; y < H; y++) { const r = Math.min(m.h - 1, Math.floor(((y + 0.5) * m.h) / H)) * m.w; for (let x = 0; x < W; x++, i++) o[i] = m.data[r + Math.min(m.w - 1, Math.floor(((x + 0.5) * m.w) / W))]! * scale; }
+  return o;
 }

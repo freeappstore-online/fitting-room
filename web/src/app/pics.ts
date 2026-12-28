@@ -14,6 +14,8 @@ export async function openPhoto(file: Blob, max: number, flip = false): Promise<
   const W = 'naturalWidth' in img ? img.naturalWidth : img.width, H = 'naturalHeight' in img ? img.naturalHeight : img.height;
   if (Math.min(W, H) < 160) throw new Error('That picture is too small. Use one at least 160 pixels wide.');
   const k = Math.min(1, max / Math.max(W, H)), c = canvasOf(Math.max(1, Math.round(W * k)), Math.max(1, Math.round(H * k))), g = ctx(c);
+  // A picture with a see-through background gets a white one.
+  g.fillStyle = 'white'; g.fillRect(0, 0, c.width, c.height);
   g.imageSmoothingQuality = 'high';
   if (flip) { g.translate(c.width, 0); g.scale(-1, 1); }
   g.drawImage(img, 0, 0, c.width, c.height);
@@ -25,3 +27,5 @@ export function canvasFrom(p: Pic): HTMLCanvasElement { const c = canvasOf(p.wid
 export const jpeg = (c: HTMLCanvasElement, q = 0.9): Promise<Uint8Array> => new Promise((ok, no) => c.toBlob((b) => { if (b) b.arrayBuffer().then((a) => ok(new Uint8Array(a)), no); else no(new Error('The picture could not be saved.')); }, 'image/jpeg', q));
 export const blobOf = (u: Uint8Array) => new Blob([u.slice().buffer as ArrayBuffer], { type: 'image/jpeg' });
 export const picOf = async (u: Uint8Array): Promise<Pic> => pixels(await openPhoto(blobOf(u), 4096));
+/** The same picture `k` times as wide: clothes standing in their own shape are rounder than clothes lying flat. */
+export function widen(c: HTMLCanvasElement, k: number): HTMLCanvasElement { const o = canvasOf(Math.round(c.width * k), c.height), g = ctx(o); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); return o; }

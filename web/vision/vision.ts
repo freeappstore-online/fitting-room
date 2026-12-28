@@ -1,10 +1,13 @@
 // Picture recognition that runs on the phone itself: cutting clothes out of a photo, finding the points of a
-// face, and finding a person's outline. The models are served with the app; no photo is ever sent anywhere.
-import { FaceLandmarker, InteractiveSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
+// face, and finding a person's outline. The models come with the app, but for the one that tells clothes from skin:
+// that is downloaded from Google's public model store when first needed. No photo is ever sent anywhere.
+import { FaceLandmarker, ImageSegmenter, InteractiveSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
 
 const at = (p: string) => new URL(`${import.meta.env.BASE_URL}vision/${p}`, window.location.href).href;
 const files = () => ({ wasmLoaderPath: at('vision_wasm_internal.js'), wasmBinaryPath: at('vision_wasm_internal.wasm') });
 
+const PARTS = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
+let parts: Promise<ImageSegmenter> | undefined;
 let cutter: Promise<InteractiveSegmenter> | undefined, faces: Promise<FaceLandmarker> | undefined, poses: Promise<PoseLandmarker> | undefined;
 /** The library's own words mean nothing to a person, so they go to the console. */
 const plain = (e: unknown) => { console.warn(e); return new Error('This browser could not start the photo tool. Check your connection, close other apps and try again.'); };
@@ -22,6 +25,8 @@ const makePoses = (outline: boolean) => PoseLandmarker.createFromOptions(files()
 // Drawing the outline needs 3D graphics; without them the points alone still work.
 let outlines = true;
 const getPoses = () => once(() => poses, (p) => { poses = p; }, async () => { if (outlines) try { return await makePoses(true); } catch (e) { console.warn(e); outlines = false; } return makePoses(false); });
+
+const getParts = () => once(() => parts, (p) => { parts = p; }, () => ImageSegmenter.createFromOptions(files(), { baseOptions: { modelAssetPath: PARTS, delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }));
 
 export const warmCutter = () => getCutter().then(() => undefined);
 export interface Mask { data: Float32Array; w: number; h: number }
@@ -49,4 +54,12 @@ export async function findPerson(img: HTMLCanvasElement): Promise<{ points: Poin
     return out;
   };
   try { return await run(); } catch (e) { if (!outlines) throw plain(e); console.warn(e); outlines = false; poses = undefined; return run().catch((x: unknown) => { throw plain(x); }); }
+}
+/** Which parts of a photo of a person are clothes and which are bare skin (hands, arms and legs, not the face). */
+export async function clothesIn(img: HTMLCanvasElement): Promise<{ w: number; h: number; clothes: Float32Array; skin: Float32Array }> {
+  const p = await getParts();
+  let out: { w: number; h: number; clothes: Float32Array; skin: Float32Array } | undefined;
+  try { p.segment(img, (r) => { const m = r.confidenceMasks, c = m?.[4], s = m?.[2]; if (c && s) out = { w: c.width, h: c.height, clothes: Float32Array.from(c.getAsFloat32Array()), skin: Float32Array.from(s.getAsFloat32Array()) }; }); } catch (e) { throw plain(e); }
+  if (!out) throw new Error('The clothes in that picture could not be found.');
+  return out;
 }
