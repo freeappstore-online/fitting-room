@@ -4,9 +4,9 @@ import { blur, crop, lin, type Pic } from './pixels';
 
 export interface Cut { data: Float32Array; w: number; h: number }
 const K = 5;
-interface Mix { m: Float64Array; v: Float64Array; p: Float64Array }
+export interface Mix { m: Float64Array; v: Float64Array; p: Float64Array }
 /** A few average colours, with their spread, for the points that `on` picks. */
-function mix(L: Float32Array, on: (i: number) => boolean, n: number): Mix {
+export function mix(L: Float32Array, on: (i: number) => boolean, n: number): Mix {
   const ids: number[] = [];
   for (let i = 0; i < n; i++) if (on(i)) ids.push(i);
   const step = Math.max(1, Math.floor(ids.length / 6000)), s = ids.filter((_, i) => i % step === 0), m = new Float64Array(K * 3), v = new Float64Array(K * 3), p = new Float64Array(K), who = new Uint8Array(s.length);
@@ -20,20 +20,20 @@ function mix(L: Float32Array, on: (i: number) => boolean, n: number): Mix {
   }
   return { m, v, p };
 }
-const cost = (g: Mix, L: Float32Array, i: number) => {
+export const cost = (g: Mix, L: Float32Array, i: number) => {
   let best = 1e9;
   for (let k = 0; k < K; k++) if (g.p[k]! > 0.004) { let d = -2 * Math.log(g.p[k]!); for (let c = 0; c < 3; c++) d += (L[i * 3 + c]! - g.m[k * 3 + c]!) ** 2 / g.v[k * 3 + c]! + Math.log(g.v[k * 3 + c]!); best = Math.min(best, d); }
   return best;
 };
 /** Points joined to `from` through points that pass. */
-function joined(w: number, h: number, from: number[], ok: (i: number) => boolean) {
+export function joined(w: number, h: number, from: number[], ok: (i: number) => boolean) {
   const seen = new Uint8Array(w * h), todo = from.filter(ok);
   for (const i of todo) seen[i] = 1;
   while (todo.length) { const i = todo.pop()!, x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && ok(j)) { seen[j] = 1; todo.push(j); } }
   return seen;
 }
-/** Cuts out the thing under a point (0..1 across and down). */
-export function colourCut(photo: Pic, x: number, y: number, size = 300): Cut {
+/** A small copy of a photo in colours that lie as far apart as they look. */
+export function lab(photo: Pic, size: number) {
   const s = Math.min(1, size / Math.max(photo.width, photo.height)), w = Math.max(8, Math.round(photo.width * s)), h = Math.max(8, Math.round(photo.height * s)), n = w * h, P = crop(photo, 0, 0, photo.width, photo.height, w, h), L = new Float32Array(n * 3);
   const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
   for (let i = 0; i < n; i++) {
@@ -41,6 +41,11 @@ export function colourCut(photo: Pic, x: number, y: number, size = 300): Cut {
     // Lightness counts for less, since shadows change it.
     L[i * 3] = (116 * Y - 16) * 0.75; L[i * 3 + 1] = 500 * (X - Y) * 1.3; L[i * 3 + 2] = 200 * (Y - Z) * 1.3;
   }
+  return { L, w, h };
+}
+/** Cuts out the thing under a point (0..1 across and down). */
+export function colourCut(photo: Pic, x: number, y: number, size = 300): Cut {
+  const { L, w, h } = lab(photo, size), n = w * h;
   const px = Math.min(w - 1, Math.floor(x * w)), py = Math.min(h - 1, Math.floor(y * h)), rim = Math.max(2, Math.round(Math.min(w, h) * 0.05)), R = Math.min(w, h) * 0.05;
   const edge = (i: number) => { const a = i % w, b = (i - a) / w; return a < rim || b < rim || a >= w - rim || b >= h - rim; }, near = (i: number) => Math.hypot((i % w) - px, Math.floor(i / w) - py) < R;
   // The first guess: whatever is unlike the floor.
