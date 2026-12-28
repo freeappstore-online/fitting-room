@@ -7,6 +7,7 @@ import { Hair, type HairMesh } from './hair';
 import type { V3 } from './math';
 import type { Look } from './outfit';
 import type { Pic, RGB } from './pixels';
+import { clothPainter, type Drawer, Plain } from './plain';
 
 export interface Person { P: Float32Array; basics: Parameters<Figure['setRest']>[1]; uv?: Float32Array | undefined; show?: Float32Array | undefined; hair: HairMesh; eyeSize: number; height: number }
 export interface Colours { skin: RGB; hair: RGB; iris: RGB; face?: FacePhoto | undefined; scalp: number }
@@ -16,7 +17,7 @@ type View = 'body' | 'face' | 'feet';
 const FOV = 24;
 export class Stage {
   readonly canvas = document.createElement('canvas');
-  private r: THREE.WebGLRenderer; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(FOV, 1, 10, 3000);
+  private r: Drawer; readonly plain: boolean; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(FOV, 1, 10, 3000);
   private turn = new THREE.Group(); private fig: Figure; private hair = new Hair(); private worn = new THREE.Group(); private shoes = new THREE.Group();
   private tex = new Map<string, { front: THREE.Texture; back?: THREE.Texture }>(); private face?: THREE.Texture;
   private key: THREE.DirectionalLight; private floor: THREE.Mesh;
@@ -29,10 +30,15 @@ export class Stage {
 
   constructor(raw: ArrayBuffer) {
     const D: BodyData = readBody(raw.slice(0));
-    this.r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
-    this.r.setClearColor(0, 0); this.r.toneMapping = THREE.NoToneMapping;
-    this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFSoftShadowMap;
+    // A canvas keeps the first kind of drawing asked of it, so 3D graphics are tried on a spare one first.
+    const probe = document.createElement('canvas'), gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext(); this.plain = !gl;
+    if (gl) {
+      const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.5));
+      r.setClearColor(0, 0); r.toneMapping = THREE.NoToneMapping;
+      r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; this.r = r;
+    } else { this.r = new Plain(this.canvas); this.r.setPixelRatio(1.5); }
     this.fig = new Figure(D);
     this.turn.add(this.fig.group, this.hair.mesh, this.worn, this.shoes); this.turn.visible = false;
     this.scene.add(this.turn, new THREE.HemisphereLight(0xffffff, 0x9a938c, 1.75));
@@ -116,7 +122,7 @@ export class Stage {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      const k = this.still.matches ? 1 : 0.16; let go = false;
+      const k = this.still.matches ? 1 : this.plain ? 0.5 : 0.16; let go = false;
       for (const q of ['a', 'y', 'd', 'tilt'] as const) { const g = this.to[q] - this.at[q]; if (Math.abs(g) > (q === 'a' || q === 'tilt' ? 0.002 : 0.05)) { this.at[q] += g * k; go = true; } else this.at[q] = this.to[q]; }
       this.paint();
       if (go) this.draw();
@@ -157,7 +163,7 @@ export class Stage {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(c.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(c.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2)); g.setIndex(tri);
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, roughness: rough, side: THREE.DoubleSide, ...(map ? {} : { color: 0x1a1715 }) }));
-      m.castShadow = m.receiveShadow = true; m.frustumCulled = false; to.add(m);
+      m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.plain = clothPainter(map, [0.0103, 0.0086, 0.0075]); to.add(m);
     };
     for (const c of L.clothes) {
       const t = this.tex.get(key(c.id)), a: number[] = [], b: number[] = [];

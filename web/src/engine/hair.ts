@@ -2,6 +2,7 @@
 import type { HairStyle } from '../app/hairstyles';
 export type { HairStyle };
 import * as THREE from 'three';
+import { hairPainter } from './plain';
 import type { BodyData } from './body';
 import type { FaceMap } from './face';
 import { clamp, lerp, norm, normals, smooth, type V3 } from './math';
@@ -168,7 +169,7 @@ diffuseColor.rgb *= vTint * mix(.62, 1.12, smoothstep(0., .45, vH.y)) * (.62 + .
 }
 export class Hair {
   readonly mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(new THREE.BufferGeometry(), hairMaterial());
-  constructor() { this.mesh.matrixAutoUpdate = false; this.mesh.castShadow = true; this.mesh.frustumCulled = false; }
+  constructor() { this.mesh.matrixAutoUpdate = false; this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.mesh.userData.plain = hairPainter(this.mesh.material.color); }
   set(h: HairMesh, colour: RGB) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(h.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(h.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(h.uv, 2)); g.setAttribute('tint', new THREE.BufferAttribute(h.tint, 1));

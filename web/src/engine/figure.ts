@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { BodyData } from './body';
 import type { Pic, RGB } from './pixels';
 import { normals, type V3 } from './math';
+import { basicsPainter, eyePainter, skinPainter } from './plain';
 
 const NOISE = /* glsl */ `
 float h31(vec3 p){ p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -89,7 +90,7 @@ vec2 bc = basics(vRest, vArm); if (bc.x > 0.) tone = basicsColour(bc);
 diffuseColor.rgb = tone;`);
     };
     this.body = new THREE.Mesh(g, m);
-    this.body.castShadow = this.body.receiveShadow = true;
+    this.body.castShadow = this.body.receiveShadow = true; this.body.userData.plain = skinPainter(this.u, this.b);
     const b = new THREE.BufferGeometry();
     b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(D.nTights * 3), 3));
     b.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(D.nTights * 3), 3));
@@ -105,7 +106,7 @@ diffuseColor.rgb = tone;`);
         .replace('#include <color_fragment>', '#include <color_fragment>\nvec2 bc = basics(vRest, vArm);\nif (bc.x < 0. || vHide > .995) discard;\ndiffuseColor.rgb = basicsColour(bc);');
     };
     this.basics = new THREE.Mesh(b, bm);
-    this.basics.castShadow = this.basics.receiveShadow = true;
+    this.basics.castShadow = this.basics.receiveShadow = true; this.basics.userData.plain = basicsPainter(this.b);
     // Eyeballs: white with a coloured iris, drawn from the direction on the ball.
     this.iris = new THREE.MeshPhysicalMaterial({ roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 });
     const ic = { value: new THREE.Color(0.12, 0.06, 0.03) };
@@ -122,7 +123,7 @@ vec3 white = mix(vec3(.80, .77, .74), vec3(.62, .45, .40), smoothstep(1.4, 2.2, 
 vec3 c = mix(ir, white, smoothstep(.93, 1.06, r)); c = mix(vec3(.006), c, smoothstep(.32, .40, r));
 diffuseColor.rgb = e.z > 0. ? c * mix(.55, 1., smoothstep(.55, .12, e.y)) : white;`);
     };
-    for (let k = 0; k < 2; k++) { const e = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 30), this.iris); this.eyes.push(e); }
+    for (let k = 0; k < 2; k++) { const e = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 30), this.iris); e.userData.plain = eyePainter(ic); this.eyes.push(e); }
     this.group.add(this.body, this.basics, ...this.eyes);
     this.look({ skin: [0.55, 0.32, 0.22], iris: [0.1, 0.055, 0.03] });
   }
