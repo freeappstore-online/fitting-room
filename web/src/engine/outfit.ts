@@ -61,11 +61,11 @@ export class Dresser {
       let w = this.worn.get(k);
       if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
       const { X, N } = settle(p, w, here, 60);
-      covered(Q, to!.N, D.nBody, X, p.edge, hidden);
-      covered(tights, tightsN, D.nTights, X, p.edge, hiddenBasics, 1.6, 3.4, 3);
+      covered(Q, to!.N, D.nBody, X, N, p.edge, hidden);
+      covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, 1.6, 3.4, 3);
       const hide = new Uint8Array(w.m.n);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
-      for (const d of done) covered(d.X, d.N, d.hide.length, X, p.edge, d.hide, 1.4, 4);
+      for (const d of done) covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4);
       done.push({ p, w, X, N, hide, id: it.shape.id });
       if (n < list.length - 1) { const l: Layer = { pos: X, nor: N, inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
       tick(n + 1, total);

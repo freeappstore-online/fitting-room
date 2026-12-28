@@ -344,7 +344,13 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
       pts.push([x, y]); ids.push(addP([x, y], s));
     }
     const base = draw.length;
-    pts.forEach((q, i) => { draw.push(ids[i]!); uv.push((q[0] / cmPerPx + ox) / picW, (-q[1] / cmPerPx + oy) / picH); back.push(s < 0 ? 1 : 0); });
+    // The rim takes its colour from slightly inside the cut-out, so that no floor shows along the seams.
+    const m = poly.length, inset = 0.45, look = pts.map((q, i): P2 => {
+      if (i >= m) return q;
+      const a = poly[(i + m - 1) % m]!, b = poly[(i + 1) % m]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = ((b[1] - a[1]) / l) * inset, ny = (-(b[0] - a[0]) / l) * inset;
+      return inside(poly, q[0] + nx, q[1] + ny) ? [q[0] + nx, q[1] + ny] : inside(poly, q[0] - nx, q[1] - ny) ? [q[0] - nx, q[1] - ny] : q;
+    });
+    pts.forEach((_, i) => { const q = look[i]!; draw.push(ids[i]!); uv.push((q[0] / cmPerPx + ox) / picW, (-q[1] / cmPerPx + oy) / picH); back.push(s < 0 ? 1 : 0); });
     const d = Delaunator.from(pts).triangles;
     for (let i = 0; i < d.length; i += 3) {
       const a = d[i]!, b = d[i + 1]!, c = d[i + 2]!, A = pts[a]!, Bq = pts[b]!, C = pts[c]!;

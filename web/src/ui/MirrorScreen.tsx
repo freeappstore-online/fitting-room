@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PageHeader, useToast } from '@freeappstore/sdk/ui';
 import { keepOutfit, toggle, tuck, uid, useData, wear, woreToday } from '../app/data';
 import { mirror, useMirror } from '../app/mirror';
@@ -36,7 +36,6 @@ export function FitLines({ note, item }: { note: FitNote; item: Item }) {
 export function MirrorScreen({ go }: { go: Go }) {
   const d = useData(), m = useMirror(), toast = useToast(), [group, setGroup] = useState<Group>('tops'), [busy, setBusy] = useState(false);
   const have = GROUPS.filter((g) => d.items.some((i) => typeOf(i.type).group === g.id)), now = have.some((g) => g.id === group) ? group : have[0]?.id;
-  useEffect(() => { if (now && now !== group) setGroup(now); }, [now, group]);
   const on = new Set(d.wears.map((w) => w.id)), tops = d.wears.filter((w) => { const i = find(w.id); return i && typeOf(i.type).group === 'tops'; });
   const lows = d.wears.some((w) => { const i = find(w.id); return i && typeOf(i.type).group === 'bottoms'; });
   const measured = m.notes.filter((n) => n.measured && on.has(n.id));

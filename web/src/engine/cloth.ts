@@ -44,7 +44,7 @@ export function posed(b: Dummy, pose: Pose, layers: Layer[] = [], lift = 0, deep
   return { Q, N, M, field, lift: up };
 }
 
-interface Mesh { n: number; e: Uint16Array; r: Float32Array; b: Uint16Array; br: Float32Array; t: Uint16Array; tr: Float32Array; tri: Uint16Array }
+interface Mesh { n: number; e: Uint16Array; r: Float32Array; b: Uint16Array; br: Float32Array; t: Uint16Array; tr: Float32Array; tri: Uint16Array; rim: Uint16Array }
 function mesh(p: Pattern): Mesh {
   const n = p.side.length, f = p.flat, tri = Uint16Array.from(p.tri, (i) => p.draw[i]!);
   const d = (a: number, b: number) => Math.hypot(f[a * 3]! - f[b * 3]!, f[a * 3 + 1]! - f[b * 3 + 1]!);
@@ -53,6 +53,10 @@ function mesh(p: Pattern): Mesh {
     const i = tri[t + c]!, j = tri[t + ((c + 1) % 3)]!, k = tri[t + ((c + 2) % 3)]!, key = i < j ? i * 65536 + j : j * 65536 + i, o = seen.get(key);
     if (o === undefined) { seen.set(key, k); e.push(i, j); } else if (p.side[o]! * p.side[k]! >= 0 && (p.side[i] !== 0 || p.side[j] !== 0) && o !== k) b.push(o, k);
   }
+  // Links with cloth on one side only are the open edges: hems, cuffs and the neckline.
+  const times = new Map<number, number>(), rim: number[] = [];
+  for (let t = 0; t < tri.length; t += 3) for (let c = 0; c < 3; c++) { const i = tri[t + c]!, j = tri[t + ((c + 1) % 3)]!, k = i < j ? i * 65536 + j : j * 65536 + i; times.set(k, (times.get(k) ?? 0) + 1); }
+  for (const [k, v] of times) if (v === 1) rim.push(Math.floor(k / 65536), k % 65536);
   // Long ties stop cloth from stretching like rubber over many small links.
   // They must not jump the gap between a sleeve and the body, or between the legs.
   const walls = (['under', 'out', 'in'] as const).flatMap((k) => [p.lines[k + 'L'], p.lines[k + 'R']]).filter((l): l is P2[] => !!l);
@@ -77,7 +81,20 @@ function mesh(p: Pattern): Mesh {
     }
   }
   const len = (a: number[]) => Float32Array.from({ length: a.length / 2 }, (_, i) => d(a[i * 2]!, a[i * 2 + 1]!));
-  return { n, e: Uint16Array.from(e), r: len(e), b: Uint16Array.from(b), br: len(b), t: Uint16Array.from(t), tr: len(t), tri };
+  return { n, e: Uint16Array.from(e), r: len(e), b: Uint16Array.from(b), br: len(b), t: Uint16Array.from(t), tr: len(t), tri, rim: Uint16Array.from(rim) };
+}
+
+/** Evens out open edges, which have cloth on one side only and so end up ragged, and keeps them off the body. */
+function evenRims(m: Mesh, X: Float32Array, F: Field, thick: number, rounds = 14) {
+  const S = new Float32Array(m.n * 3), c = new Uint8Array(m.n), g = new Float64Array(3), on = [...new Set(m.rim)];
+  const move = (k: number) => {
+    for (const i of on) { c[i] = 0; S[i * 3] = S[i * 3 + 1] = S[i * 3 + 2] = 0; }
+    for (let l = 0; l < m.rim.length; l += 2) { const i = m.rim[l]!, j = m.rim[l + 1]!; c[i]!++; c[j]!++; for (let q = 0; q < 3; q++) { S[i * 3 + q] = S[i * 3 + q]! + X[j * 3 + q]!; S[j * 3 + q] = S[j * 3 + q]! + X[i * 3 + q]!; } }
+    for (const i of on) if (c[i] === 2) for (let q = 0; q < 3; q++) { const a = i * 3 + q; X[a] = X[a]! + k * (S[a]! / 2 - X[a]!); }
+  };
+  // A step in and a slightly larger step out smooths without shrinking the opening.
+  for (let r = 0; r < rounds; r++) { move(0.6); move(-0.62); }
+  for (const i of on) { const a = i * 3, d = F.at(X[a]!, X[a + 1]!, X[a + 2]!, g) - thick, l = Math.hypot(g[0]!, g[1]!, g[2]!); if (d < 0 && d > -1.5 && l > 0.05) for (let q = 0; q < 3; q++) X[a + q] = X[a + q]! - (g[q]! * d) / l; }
 }
 
 export interface Hold { y: Float32Array; k: Float32Array }
@@ -267,11 +284,12 @@ export function settle(p: Pattern, w: Worn, to: Posed, steps = 60): { X: Float32
   let hold: Hold | undefined;
   if (w.hold) { hold = { y: new Float32Array(n), k: w.hold.k }; for (let i = 0; i < n; i++) hold.y[i] = X[i * 3 + 1]!; }
   run(w.m, X, to.field, { steps, iters: 12, gravity: 0.03, friction: 0.4, bend: 0.12, thick: 0.4, hold, floor: 0.3 });
+  evenRims(w.m, X, to.field, 0.4);
   return { X, N: normals(X, w.m.tri) };
 }
 
 /** Marks points that sit just under cloth, away from its open edges, so they can be left undrawn. */
-export function covered(points: Float32Array, dirs: Float32Array, count: number, X: Float32Array, edge: Float32Array, hidden: Uint8Array, keep = 1.6, reach = 3.4, under = 0.8) {
+export function covered(points: Float32Array, dirs: Float32Array, count: number, X: Float32Array, XN: Float32Array, edge: Float32Array, hidden: Uint8Array, keep = 1.6, reach = 3.4, under = 0.8) {
   const C = 3.4, bins = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (Math.floor(x / C) + 90) * 65536 + (Math.floor(y / C) + 90) * 256 + Math.floor(z / C) + 90;
   for (let i = 0; i < edge.length; i++) { const k = key(X[i * 3]!, X[i * 3 + 1]!, X[i * 3 + 2]!), l = bins.get(k); if (l) l.push(i); else bins.set(k, [i]); }
   for (let i = 0; i < count; i++) {
@@ -282,6 +300,8 @@ export function covered(points: Float32Array, dirs: Float32Array, count: number,
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const j of bins.get(key(x + a * C, y + b * C, z + c * C)) ?? []) {
       const u = X[j * 3]! - x, v = X[j * 3 + 1]! - y, w = X[j * 3 + 2]! - z, h = u * p + v * q + w * r;
       if (h < -under || h > reach) continue;
+      // Cloth facing the other way belongs to another part, like a shirt's side next to the arm.
+      if (XN[j * 3]! * p + XN[j * 3 + 1]! * q + XN[j * 3 + 2]! * r < 0.1) continue;
       const s = u * u + v * v + w * w - h * h;
       if (s < best) { best = s; at = j; }
     }
