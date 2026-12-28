@@ -3,7 +3,10 @@ import { readShot, sane } from '../app/bodyscan';
 import { isBackup, slot } from '../app/data';
 import { advise, trim } from '../app/facescan';
 import { cmPerPx, flatWidth, type Item, putOn, type TypeId, typeOf } from '../app/types';
+import { guessBack } from '../engine/cloths';
 import { colourCut } from '../engine/colourcut';
+import { guessMarks } from '../engine/pattern';
+import { studioCut } from '../engine/studio';
 import { shuffled } from '../ui/MirrorScreen';
 
 const it0 = (id: string, type: TypeId): Item => ({ id, name: id, type, w: 100, h: 100, outline: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0.5], [0, 0.2]], marks: { pitL: [20, 40], pitR: [70, 40] }, size: { how: 'measured', cm: 50 }, back: 'same', added: 0, worn: [], rev: 1 });
@@ -46,6 +49,24 @@ it('knows its own backups', () => {
 it('gives every saved thing a name the store accepts', () => {
   // The store refuses other characters, and a refused picture is lost when the app closes.
   for (const k of ['me', 'items', 'wearing', 'pic:face', 'pic:sample-tee:front', 'pic:m1x2y3abcde:back', 'pic:outfit:m1x2y3abcde']) expect(slot(k)).toMatch(/^[A-Za-z0-9._-]{1,64}$/);
+});
+it('cuts a white item off the near-white backdrop of a shop picture', () => {
+  const w = 200, h = 200, make = (rough: number) => { const data = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const x = i % w, y = Math.floor(i / w), on = x > 40 && x < 160 && y > 60 && y < 140, v = on ? 252 - ((i * 7) % 3) : 238 + ((i * 37) % 5 - 2) * rough; data.set([v, v, v, 255], i * 4); } return { data, width: w, height: h }; };
+  const c = studioCut(make(0.3), 0.5, 0.5)!, at = (x: number, y: number) => c.data[Math.floor(y * c.h) * c.w + Math.floor(x * c.w)]! > 0.5;
+  expect([at(0.5, 0.5), at(0.23, 0.33), at(0.77, 0.67), at(0.17, 0.5), at(0.5, 0.25), at(0.5, 0.75)]).toEqual([true, true, true, false, false, false]);
+  expect(studioCut(make(9), 0.5, 0.5)).toBeNull();
+});
+it('finds both corners of a short sleeve on a flat T-shirt', () => {
+  const c: [number, number][] = [[135, 16], [199, 16], [250, 40], [321, 118], [280, 158], [272, 175], [272, 335], [65, 335], [65, 175], [58, 158], [16, 118], [84, 40]];
+  // Traced outlines are dense, so this one is too.
+  const m = guessMarks('top', c.flatMap((a, i) => { const b = c[(i + 1) % c.length]!; return Array.from({ length: 40 }, (_, k): [number, number] => [a[0] + (b[0] - a[0]) * k / 40, a[1] + (b[1] - a[1]) * k / 40]); }));
+  expect(m.cuffTopL![1]).toBeLessThan(m.cuffBotL![1] - 20); expect(m.cuffTopR![1]).toBeLessThan(m.cuffBotR![1] - 20);
+  expect(m.cuffBotR![0]).toBeLessThan(m.cuffTopR![0] - 20); expect(m.cuffBotL![0]).toBeGreaterThan(m.cuffTopL![0] + 20);
+});
+it('gives a chest print a plain back, and an all-over check the same back', () => {
+  const make = (ink: (x: number, y: number) => boolean) => { const w = 200, h = 240, data = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const v = ink(i % w, Math.floor(i / w)) ? 40 : 230; data.set([v, v, v, 255], i * 4); } return guessBack({ data, width: w, height: h }, new Float32Array(w * h).fill(1)); };
+  expect(make((x, y) => x > 70 && x < 130 && y > 90 && y < 130 && x % 6 < 3)).toBe('plain');
+  expect(make((x, y) => x % 12 < 4 || y % 12 < 4)).toBe('same');
 });
 it('cuts an item out by its colours', () => {
   const w = 120, h = 160, data = new Uint8ClampedArray(w * h * 4).fill(255);

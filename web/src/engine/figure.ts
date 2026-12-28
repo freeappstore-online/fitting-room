@@ -147,7 +147,7 @@ diffuseColor.rgb = e.z > 0. ? c * mix(.55, 1., smoothstep(.55, .12, e.y)) : whit
   private markMouth(P: Float32Array) {
     const D = this.D, T = this.srcTri, a = this.body.geometry.getAttribute('lip') as THREE.BufferAttribute;
     let top = -1e9; for (let i = 0; i < D.nBody; i++) top = Math.max(top, P[i * 3 + 1]!);
-    const box = (i: number) => P[i * 3 + 1]! > top - 23 && P[i * 3 + 1]! < top - 15 && Math.abs(P[i * 3]!) < 4 && P[i * 3 + 2]! > 0;
+    const tall = top / 172, box = (i: number) => P[i * 3 + 1]! > top - 23 * tall && P[i * 3 + 1]! < top - 15 * tall && Math.abs(P[i * 3]!) < 4 * tall && P[i * 3 + 2]! > 0;
     const near: number[] = []; for (let t = 0; t < T.length; t += 3) if (box(T[t]!) && box(T[t + 1]!) && box(T[t + 2]!)) near.push(t);
     const inside = new Float32Array(D.nBody);
     for (let i = 0; i < D.nBody; i++) {
@@ -160,11 +160,21 @@ diffuseColor.rgb = e.z > 0. ? c * mix(.55, 1., smoothstep(.55, .12, e.y)) : whit
         if ((u * P[p + 2]! + v * P[q + 2]! + w * P[r + 2]!) / s > z + 0.06) { inside[i] = -1; break; }
       }
     }
+    // The mouth is the largest patch of these: bits under the chin or at the nape are something else.
+    const patch = new Int32Array(D.nBody), sizes = [0];
+    for (let i = 0; i < D.nBody; i++) {
+      if (inside[i] !== -1 || patch[i]) continue;
+      const id = sizes.length; let size = 1; patch[i] = id;
+      for (let grew = true; grew;) { grew = false; for (const t of near) { const c = [T[t]!, T[t + 1]!, T[t + 2]!]; if (c.some((v) => patch[v] === id)) for (const v of c) if (inside[v] === -1 && !patch[v]) { patch[v] = id; size++; grew = true; } } }
+      sizes.push(size);
+    }
+    const mouth = sizes.indexOf(Math.max(...sizes));
+    for (let i = 0; i < D.nBody; i++) if (patch[i] !== mouth) inside[i] = 0;
     // The next two rings out are the rolled edge where the lips meet. The photo still covers the lips themselves.
     let ring = inside;
     for (let turn = 0; turn < 2; turn++) {
       const from = ring; ring = from.slice();
-      for (const t of near) for (let k = 0; k < 3; k++) if (from[T[t + k]!]! < 0) for (let q = 0; q < 3; q++) { const i = T[t + q]!; if (!from[i] && P[i * 3 + 1]! < top - 16) ring[i] = -0.55; }
+      for (const t of near) for (let k = 0; k < 3; k++) if (from[T[t + k]!]! < 0) for (let q = 0; q < 3; q++) { const i = T[t + q]!; if (!from[i] && P[i * 3 + 1]! < top - 16 * tall) ring[i] = -0.55; }
     }
     for (let i = 0; i < D.src.length; i++) a.setX(i, ring[D.src[i]!]!);
     a.needsUpdate = true; this.mouth = true;

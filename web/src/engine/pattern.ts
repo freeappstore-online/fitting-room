@@ -175,16 +175,17 @@ export function guessMarks(kind: Kind, outline: P2[]): Marks {
       if (k) {
         // Left side, clockwise: hem, armpit, cuff. Right side: cuff, armpit, hem.
         const hem = left ? k.a : k.b, dir = left ? 1 : -1;
-        let cuff = left ? k.b : k.a;
+        let cuff = left ? k.b : k.a, inner = cuff, bulge = 0;
+        const tip = cuff;
         m['pit' + S] = mid(k);
         // A cuff's lower corner can sit inside the pocket, off the straight line from armpit to sleeve end.
-        { const A = mid(k), C = p[cuff]!, L = dist(A, C) || 1; let far1 = 0, at1 = cuff; for (let i = k.at; i !== cuff; i = (i + dir + n) % n) { const d = Math.abs((C[0] - A[0]) * (p[i]![1] - A[1]) - (C[1] - A[1]) * (p[i]![0] - A[0])) / L; if (d > far1) { far1 = d; at1 = i; } } if (far1 > L * 0.13) cuff = at1; }
+        { const A = mid(k), C = p[cuff]!, L = dist(A, C) || 1; let far1 = 0, at1 = cuff; for (let i = k.at; i !== cuff; i = (i + dir + n) % n) { const d = Math.abs((C[0] - A[0]) * (p[i]![1] - A[1]) - (C[1] - A[1]) * (p[i]![0] - A[0])) / L; if (d > far1) { far1 = d; at1 = i; } } inner = at1; bulge = far1 / L; if (bulge > 0.13) cuff = at1; }
         m['cuffBot' + S] = p[cuff]!;
-                let best = p[hem]!;
+        let best = p[hem]!;
         for (let i = k.at; i !== hem; i = (i - dir + n) % n) if ((p[i]![0] - best[0]) * s * 0.7 + p[i]![1] - best[1] > 0) best = p[i]!;
         m['hem' + S] = best;
         // The other end of the cuff: the sharpest corner within a sleeve's width further on.
-        const cb = p[cuff]!, pit = mid(k), len = dist(cb, pit), gap = dist(p[0]!, p[1]!);
+        const cb = p[cuff]!, gap = dist(p[0]!, p[1]!);
         let bestT = cuff, score = -1e9;
         for (let j = 1; j < n / 4; j++) {
           const i = (cuff + dir * j + n) % n, q = p[i]!, e = dist(q, cb), t = 5;
@@ -196,8 +197,13 @@ export function guessMarks(kind: Kind, outline: P2[]): Marks {
           const val = bend - (j * gap) / Math.min(W, H) * 1.6;
           if (val > score) { score = val; bestT = i; }
         }
-        void len;
         m['cuffTop' + S] = p[bestT]!;
+        // Both points on one tip of a short sleeve: that tip is the upper corner, and the lower one is near the armpit.
+        const long = dist(mid(k), p[tip]!);
+        if (cuff === tip && p[tip]![1] < mid(k)[1] && dist(p[bestT]!, cb) < bw * 0.2 && long < bw * 0.75) {
+          if (bulge < 0.04) for (inner = k.at; inner !== tip && dist(p[inner]!, mid(k)) < long * 0.12;) inner = (inner + dir + n) % n;
+          if (dist(p[inner]!, cb) > bw * 0.07) { m['cuffTop' + S] = p[tip]!; m['cuffBot' + S] = p[inner]!; }
+        }
       } else {
         // The sleeve lies against the side: guess where it starts and let the pattern cut it free.
         const y = top + bw * 0.5, x = bx + s * bw * 0.4, lowAt = (u: number): P2 => { const r = p.filter((q) => Math.abs(q[0] - u) < W * 0.03).reduce((a, q) => Math.max(a, q[1]), 0); return [u, r]; };
