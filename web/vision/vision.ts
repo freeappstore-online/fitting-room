@@ -15,8 +15,8 @@ const once = <T>(get: () => Promise<T> | undefined, set: (p: Promise<T> | undefi
   return p;
 };
 const getCutter = () => once(() => cutter, (p) => { cutter = p; }, () => InteractiveSegmenter.createFromOptions(files(), { baseOptions: { modelAssetPath: at('cut.tflite'), delegate: 'CPU' }, outputCategoryMask: false, outputConfidenceMasks: true }));
-const getFaces = () => once(() => faces, (p) => { faces = p; }, () => FaceLandmarker.createFromOptions(files(), { baseOptions: { modelAssetPath: at('face.task'), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 2 }));
-const getPoses = () => once(() => poses, (p) => { poses = p; }, () => PoseLandmarker.createFromOptions(files(), { baseOptions: { modelAssetPath: at('pose.task'), delegate: 'CPU' }, runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true }));
+const getFaces = () => once(() => faces, (p) => { faces = p; }, () => FaceLandmarker.createFromOptions(files(), { baseOptions: { modelAssetPath: at('face.bin'), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 2 }));
+const getPoses = () => once(() => poses, (p) => { poses = p; }, () => PoseLandmarker.createFromOptions(files(), { baseOptions: { modelAssetPath: at('pose.bin'), delegate: 'CPU' }, runningMode: 'IMAGE', numPoses: 1, outputSegmentationMasks: true }));
 
 export const warmCutter = () => getCutter().then(() => undefined);
 export interface Mask { data: Float32Array; w: number; h: number }
