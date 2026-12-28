@@ -51,8 +51,9 @@ export const skinPainter = (u: { skin: V<THREE.Color>; lips: V<THREE.Color>; pho
     if (v[6]! > 0.995) return false;
     const x = v[0]!, y = v[1]!, z = v[2]!, bc = basics(b, x, y, z, v[8]!);
     if (bc[0] > 0) { paintBasics(bc, out); return true; }
-    const n1 = noise(x * 0.22, y * 0.22, z * 0.22), n2 = noise(x * 1.3, y * 1.3, z * 1.3), t = 1 + (n1 - 0.5) * 0.1 + (n2 - 0.5) * 0.06, w = smooth(0.45, 0.8, n1), s = u.skin.value, l = u.lips.value, li = v[7]! * 0.75;
+    const n1 = noise(x * 0.22, y * 0.22, z * 0.22), n2 = noise(x * 1.3, y * 1.3, z * 1.3), t = 1 + (n1 - 0.5) * 0.1 + (n2 - 0.5) * 0.06, w = smooth(0.45, 0.8, n1), s = u.skin.value, l = u.lips.value, li = Math.max(v[7]!, 0) * 0.75, dk = clamp(-v[7]! * 1.6, 0, 1);
     out[0] = s.r * t * (1 + 0.05 * w) * (1 - li) + l.r * li; out[1] = s.g * t * (1 - 0.04 * w) * (1 - li) + l.g * li; out[2] = s.b * t * (1 - 0.06 * w) * (1 - li) + l.b * li;
+    if (dk > 0) { out[0] = out[0]! + (0.035 - out[0]!) * dk; out[1] = out[1]! + (0.008 - out[1]!) * dk; out[2] = out[2]! + (0.008 - out[2]!) * dk; }
     const p = u.usePhoto.value > 0.5 && v[5]! > 0 ? imgOf(u.photo.value) : null, m = u.pmap.value;
     if (p) { const q = v[3]! * m.x + m.z, r = v[4]! * m.y + m.w; if (q >= 0 && q <= 1 && r >= 0 && r <= 1) { const c = sample(p, q, r), k = c[3]! * v[5]!; for (let i = 0; i < 3; i++) out[i] = out[i]! * (1 - k) + c[i]! * k; } }
     const h = u.hair.value, hs = v[9]! > 0.1 ? smooth(0.42, 0.62, v[9]! + (noise(x * 7, y * 7, z * 7) - 0.5) * 0.5 + (n2 - 0.5) * 0.2) * h.w : 0;

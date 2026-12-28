@@ -11,7 +11,28 @@ export interface FacePhoto {
   map: [number, number, number, number];
   skin: RGB; hair: RGB; iris: RGB; lips: RGB;
 }
+// More of the cheeks, jaw and forehead, to tell which way the light falls.
+const LIGHT_POINTS = [50, 280, 101, 330, 151, 9, 108, 337, 117, 346, 205, 425, 123, 352, 69, 299, 187, 411, 207, 427, 147, 376, 213, 433, 104, 333, 199, 36, 266];
 const SKIN_POINTS = [50, 280, 101, 330, 151, 9, 108, 337, 117, 346, 205, 425, 123, 352, 69, 299];
+
+/** Takes out light that falls from one side: a smooth curve of brightness is fitted to spots of skin and divided away. */
+function flatten(p: Pic, spots: { x: number; y: number; v: RGB }[], skin: RGB) {
+  const S = p.width, basis = (x: number, y: number) => [1, x, y, x * x], n = 4;
+  const fits = [0, 1, 2].map((m) => {
+    const want = spots.map((s) => Math.log((s.v[m]! + 0.004) / (skin[m]! + 0.004))); let w = spots.map(() => 1), f = [0, 0, 0, 0];
+    for (let round = 0; round < 6; round++) { // spots under hair or in a hard shadow count for less each round
+      const A = Array.from({ length: n }, (_, i) => Array.from({ length: n + 1 }, (_, j) => (i === j ? 0.03 * (i === 3 ? 4 : 1) : 0)));
+      spots.forEach((s, q) => { const b = basis(s.x, s.y); for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) A[i]![j]! += w[q]! * b[i]! * b[j]!; A[i]![n]! += w[q]! * b[i]! * want[q]!; } });
+      for (let i = 0; i < n; i++) { const d = A[i]![i]!; for (let j = i; j <= n; j++) A[i]![j]! /= d; for (let k = 0; k < n; k++) if (k !== i) { const e = A[k]![i]!; for (let j = i; j <= n; j++) A[k]![j]! -= e * A[i]![j]!; } }
+      f = A.map((q) => q[n]!); w = spots.map((s, q) => 1 / (1 + ((basis(s.x, s.y).reduce((t, b, i) => t + b * f[i]!, 0) - want[q]!) / 0.35) ** 2));
+    }
+    return f;
+  });
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const b = basis(x / S - 0.5, y / S - 0.5), o = (y * S + x) * 4;
+    for (let m = 0; m < 3; m++) p.data[o + m] = toByte(clamp(lin(p.data[o + m]!) * Math.exp(-0.9 * clamp(fits[m]!.reduce((t, q, i) => t + q * b[i]!, 0), -1.6, 1.2)), 0, 1));
+  }
+}
 
 export function prepareFace(src: Pic, lm: Landmark[], size = 1024): FacePhoto {
   const W = src.width, H = src.height;
@@ -35,6 +56,7 @@ export function prepareFace(src: Pic, lm: Landmark[], size = 1024): FacePhoto {
   const skin = [0, 1, 2].map((n) => median(spots.map((s) => s[n]!))) as RGB;
   const lum = (q: RGB) => 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2];
   const sl = lum(skin);
+  flatten(c, LIGHT_POINTS.map((i) => { const [x, y] = L[i]!; return { x: x / S - 0.5, y: y / S - 0.5, v: px(c, x, y, r) }; }), skin);
   const n = S * S, R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), w = new Float32Array(n);
   const oval = fill(OVAL.map((i) => L[i]!), S, S);
   const browY = Math.min(L[105]![1], L[334]![1]);

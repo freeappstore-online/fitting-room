@@ -24,7 +24,7 @@ export function StageView({ className, children, view = 'body' }: { className: s
       </div>}
       {children}
       <div role="status" className="pointer-events-none absolute inset-x-3 bottom-3">
-        {m.busy && <div className="mx-auto max-w-xs rounded-xl bg-panel-glass px-4 py-2 text-center text-sm font-semibold backdrop-blur">{m.busy}<div className="mt-1.5"><ProgressBar value={m.share > 0 ? m.share * 100 : 8} label={m.busy} height={4} /></div></div>}
+        {m.busy && <div className="mx-auto max-w-xs rounded-xl bg-panel-glass px-4 py-2 text-center text-sm font-semibold backdrop-blur"><ProgressBar value={m.share > 0 ? m.share * 100 : 8} label={m.busy} height={4} /></div>}
       </div>
       {m.trouble && <div role="alert" className="absolute inset-x-3 bottom-3 rounded-xl bg-paper p-3 text-center text-sm shadow-lg"><p>{m.trouble}</p><Button className="mt-2" onClick={retry}>Try again</Button></div>}
     </div>

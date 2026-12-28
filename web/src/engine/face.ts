@@ -147,12 +147,14 @@ export function fitFace(D: BodyData, map: FaceMap, P: Float32Array, eyes: [V3, V
     const nn = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
     for (const i of [a, bb, cc]) for (let q = 0; q < 3; q++) nm[i * 3 + q] = nm[i * 3 + q]! + nn[q]!;
   }
+  // Every point gets a place on the photo, so a triangle at the edge of the head can't sweep across the face.
+  for (let i = 0; i < D.nBody; i++) if (!inHead[i]) { const q = back(f, [P[i * 3]!, P[i * 3 + 1]!, P[i * 3 + 2]!]); uv[i * 2] = q[0] / w; uv[i * 2 + 1] = -q[1] / h; }
   const view: V3 = [f.R[2]!, f.R[5]!, f.R[8]!];
   for (const i of head) {
     const q = back(f, [N0[i * 3]!, N0[i * 3 + 1]!, N0[i * 3 + 2]!]);
     uv[i * 2] = q[0] / w; uv[i * 2 + 1] = -q[1] / h;
     const l = Math.hypot(nm[i * 3]!, nm[i * 3 + 1]!, nm[i * 3 + 2]!) || 1;
-    show[i] = smooth(0.12, 0.5, (nm[i * 3]! * view[0] + nm[i * 3 + 1]! * view[1] + nm[i * 3 + 2]! * view[2]) / l) * smooth(mid[2] - 1, mid[2] + 4, P[i * 3 + 2]!);
+    show[i] = smooth(0.12, 0.5, (nm[i * 3]! * view[0] + nm[i * 3 + 1]! * view[1] + nm[i * 3 + 2]! * view[2]) / l) * smooth(mid[2] - 1, mid[2] + 4, P[i * 3 + 2]!) * smooth(lo - 7, lo - 3, P[i * 3 + 1]!);
   }
   const eye = (k: 0 | 1): V3 => {
     const e = eyes[k], q = photo[k === 0 ? 473 : 468] ?? photo[k === 0 ? 386 : 159]!;

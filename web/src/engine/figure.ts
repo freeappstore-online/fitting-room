@@ -80,7 +80,7 @@ if (vHide > .995) discard;
 float n1 = vnoise(vRest * .22), n2 = vnoise(vRest * 1.3), n3 = vnoise(vRest * 9.);
 vec3 tone = uSkin * (1. + (n1 - .5) * .10 + (n2 - .5) * .06 + (n3 - .5) * .05);
 tone *= mix(vec3(1.), vec3(1.05, .96, .94), smoothstep(.45, .8, n1));
-tone = mix(tone, uLips, vLip * .75);
+tone = mix(tone, uLips, max(vLip, 0.) * .75); tone = mix(tone, vec3(.035, .008, .008), clamp(-vLip * 1.6, 0., 1.));
 if (uUse > .5) { vec2 q = vPuv * uMap.xy + uMap.zw; vec4 ph = texture2D(uPhoto, q);
   float inb = step(0., q.x) * step(q.x, 1.) * step(0., q.y) * step(q.y, 1.);
   tone = mix(tone, ph.rgb, ph.a * vShow * inb); }
@@ -143,7 +143,33 @@ diffuseColor.rgb = e.z > 0. ? c * mix(.55, 1., smoothstep(.55, .12, e.y)) : whit
     }
     uv.needsUpdate = sh.needsUpdate = true;
   }
-  setLips(w: Float32Array) { const a = this.body.geometry.getAttribute('lip') as THREE.BufferAttribute; for (let i = 0; i < this.D.src.length; i++) a.setX(i, w[this.D.src[i]!]!); a.needsUpdate = true; }
+/** Marks the skin inside the mouth, which lies behind the lips, so a gap between them reads as dark. */
+  private markMouth(P: Float32Array) {
+    const D = this.D, T = this.srcTri, a = this.body.geometry.getAttribute('lip') as THREE.BufferAttribute;
+    let top = -1e9; for (let i = 0; i < D.nBody; i++) top = Math.max(top, P[i * 3 + 1]!);
+    const box = (i: number) => P[i * 3 + 1]! > top - 23 && P[i * 3 + 1]! < top - 15 && Math.abs(P[i * 3]!) < 4 && P[i * 3 + 2]! > 0;
+    const near: number[] = []; for (let t = 0; t < T.length; t += 3) if (box(T[t]!) && box(T[t + 1]!) && box(T[t + 2]!)) near.push(t);
+    const inside = new Float32Array(D.nBody);
+    for (let i = 0; i < D.nBody; i++) {
+      if (!box(i)) continue;
+      const x = P[i * 3]!, y = P[i * 3 + 1]!, z = P[i * 3 + 2]!;
+      for (const t of near) {
+        const p = T[t]! * 3, q = T[t + 1]! * 3, r = T[t + 2]! * 3, ax = P[p]! - x, ay = P[p + 1]! - y, bx = P[q]! - x, by = P[q + 1]! - y, cx = P[r]! - x, cy = P[r + 1]! - y;
+        const u = bx * cy - cx * by, v = cx * ay - ax * cy, w = ax * by - bx * ay, s = u + v + w;
+        if (Math.abs(s) < 1e-7 || u / s < 0 || v / s < 0 || w / s < 0) continue;
+        if ((u * P[p + 2]! + v * P[q + 2]! + w * P[r + 2]!) / s > z + 0.06) { inside[i] = -1; break; }
+      }
+    }
+    // The next two rings out are the rolled edge where the lips meet. The photo still covers the lips themselves.
+    let ring = inside;
+    for (let turn = 0; turn < 2; turn++) {
+      const from = ring; ring = from.slice();
+      for (const t of near) for (let k = 0; k < 3; k++) if (from[T[t + k]!]! < 0) for (let q = 0; q < 3; q++) { const i = T[t + q]!; if (!from[i] && P[i * 3 + 1]! < top - 16) ring[i] = -0.55; }
+    }
+    for (let i = 0; i < D.src.length; i++) a.setX(i, ring[D.src[i]!]!);
+    a.needsUpdate = true; this.mouth = true;
+  }
+  private mouth = false;
   /** Hair colour painted on the scalp under the strands; how strong it is depends on the style. */
   setScalp(w: Float32Array, colour: RGB, amount: number) {
     const a = this.body.geometry.getAttribute('scalp') as THREE.BufferAttribute; for (let i = 0; i < this.D.src.length; i++) a.setX(i, w[this.D.src[i]!]!); a.needsUpdate = true;
@@ -153,7 +179,7 @@ diffuseColor.rgb = e.z > 0. ? c * mix(.55, 1., smoothstep(.55, .12, e.y)) : whit
   setRest(P: Float32Array, m: { shoulderY: number; crotchY: number; shoulderX: number; hem: number; chestY: number; sideZ: number }) {
     const r = this.body.geometry.getAttribute('rest') as THREE.BufferAttribute;
     for (let i = 0; i < this.D.src.length; i++) { const s = this.D.src[i]! * 3; r.setXYZ(i, P[s]!, P[s + 1]!, P[s + 2]!); }
-    r.needsUpdate = true;
+    r.needsUpdate = true; if (!this.mouth) this.markMouth(P);
     const c = this.basics.geometry.getAttribute('rest') as THREE.BufferAttribute;
     (c.array as Float32Array).set(P.subarray(this.D.nBody * 3, (this.D.nBody + this.D.nTights) * 3)); c.needsUpdate = true;
     this.hem = m.hem; this.b.main.value.set(m.shoulderY, m.crotchY, m.shoulderX, m.hem); this.b.more.value.y = m.sideZ; this.b.more.value.z = m.chestY;
