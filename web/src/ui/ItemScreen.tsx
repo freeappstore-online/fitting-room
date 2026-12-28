@@ -3,6 +3,7 @@ import { ConfirmDialog, EmptyState, PageHeader, useToast } from '@freeappstore/s
 import { backFromPhoto, plainBackOf } from '../app/backs';
 import { addItem, editItem, picture, removeItem, toggle, useData, woreToday } from '../app/data';
 import { ask } from '../app/engine';
+import { safeLink, shopOf } from '../app/found';
 import { picOf } from '../app/pics';
 import { type Item, typeOf } from '../app/types';
 import type { Marks } from '../engine/pattern';
@@ -41,13 +42,15 @@ function Editor({ it, on, go }: { it: Item; on: boolean; go: Go }) {
     if (on) toggle(it);
     await editItem(it.id, { type, ...(k !== 'shoe' && k !== t.kind ? { marks: await ask('marks', { kind: k, outline: it.outline }) } : {}) }); setMarks(null);
   };
+  const link = safeLink(it.from?.link);
   return (
     <div>
       <PageHeader title={it.name} />
       <CutOut item={it} className="mx-auto h-44 w-full" />
       <p className="mt-2 text-center text-sm text-muted">{ago(it.worn)}{it.worn.length > 1 ? `, ${it.worn.length} times in all` : ''}</p>
+      {link && <p className="text-center text-sm"><a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-accent underline">See it at {shopOf(link)}</a></p>}
       <div className="mt-3 flex flex-wrap justify-center gap-2"><Button tone="main" onClick={() => { if (!on) toggle(it); go('/'); }}>{on ? 'See it on' : 'Try it on'}</Button><Button onClick={() => { void woreToday([{ id: it.id }]); toast.show('Marked as worn today'); }}>Wore it today</Button></div>
-      <div className="mt-6" onBlur={() => { if (draft.name !== undefined) { const n = draft.name.trim(); setDraft({}); if (n && n !== it.name) void editItem(it.id, { name: n }); } }}><Details info={info} set={(p) => void set(p)} onBack={(f) => void back(f)} backBusy={busy} hasBack={hasBack} /></div>
+      <div className="mt-6" onBlur={() => { if (draft.name !== undefined) { const n = draft.name.trim(); setDraft({}); if (n && n !== it.name) void editItem(it.id, { name: n }); } }}><Details info={info} sizes={it.sizes} set={(p) => void set(p)} onBack={(f) => void back(f)} backBusy={busy} hasBack={hasBack} /></div>
       {bad && <div className="mt-3"><Notice tone="bad">{bad}</Notice></div>}
       {t.kind !== 'shoe' && url && <Section title="Points" note="If it sits oddly on you, one of these is usually in the wrong place."><Points url={url} w={it.w} h={it.h} outline={it.outline} kind={t.kind} marks={marks ?? it.marks} onMove={setMarks} />{marks && <div className="flex gap-2"><Button tone="main" onClick={() => { void editItem(it.id, { marks }); setMarks(null); toast.show('Points saved'); }}>Save the points</Button><Button onClick={() => setMarks(null)}>Put them back</Button></div>}</Section>}
       <Section title="Kind of item"><TypePicker value={it.type} onPick={(v) => void kind(v)} /></Section>

@@ -18,12 +18,16 @@ export default defineConfig({
   build: { target: 'es2022' },
   plugins: [react(), tailwindcss(), VitePWA(pwaOptions({
     workbox: {
+      // Takes in pictures and links shared to the app from another one.
+      importScripts: ['/share.js'],
       // The body and the recognition models are big: they are kept when first used, not on the first visit.
       // Change the cache name when any of these files change.
       globIgnores: ['vision/**', 'data/**', 'samples/**'],
       runtimeCaching: [
         ...(base.workbox?.runtimeCaching ?? []),
         { urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/(vision|data|samples)\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'fitting-room-models-v1', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 40 } } },
+        // The one model that is too big to travel with the app.
+        { urlPattern: /^https:\/\/storage\.googleapis\.com\/mediapipe-models\//, handler: 'CacheFirst', options: { cacheName: 'fitting-room-clothes-model-v1', cacheableResponse: { statuses: [200] }, expiration: { maxEntries: 2 } } },
       ],
     },
   }))],

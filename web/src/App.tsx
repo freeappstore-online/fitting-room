@@ -30,7 +30,7 @@ function screen(path: string, go: Go): ReactNode {
     case '/me': return <MeScreen go={go} />;
     case '/me/face': return <FaceScan go={go} />;
     case '/me/shape': return <BodyScan go={go} />;
-    case '/add': return <Scan go={go} />;
+    case '/add': return <Scan go={go} app={fas} />;
     default: return <MirrorScreen go={go} />;
   }
 }
@@ -63,8 +63,9 @@ function About() {
     <div className="space-y-2">
       <p>Fitting Room dresses a 3D version of you in your own clothes. It is a free app on <a href="https://freeappstore.online" className="font-semibold text-accent underline">FreeAppStore</a>.</p>
       <p><strong>Your photos stay on this device.</strong> Your face, body and clothes are found and cut out by the app itself, on your phone. Nothing is uploaded.</p>
+      <p><strong>Clothes from online.</strong> A picture you choose or paste stays here too. A link is opened straight from the shop, which sees that as any other visit. If you let an AI look for an item, only the link or the words you typed go to OpenAI, with your own key. Fitting Room is not connected to any shop, and it buys nothing.</p>
       <p><strong>It shows the look, not a promise of fit.</strong> The front comes from your photo, the sides and most backs are worked out, and cloth is treated as slightly soft and not very stretchy. Room and tightness are only as good as the sizes you type in.</p>
-      <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models.</p>
+      <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models; the one that takes clothes off a model’s photo is downloaded from Google the first time.</p>
     </div>
   );
 }

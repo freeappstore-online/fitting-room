@@ -1,10 +1,13 @@
 // The questions about an item that a photo can't answer: its name, how big it is, and what its back looks like.
-import { type Back, type Size, type TypeId, typeOf, TYPES } from '../app/types';
-import { Choices, Measure, PhotoButton } from './bits';
+import { cleanSizes, nearSize } from '../app/found';
+import { useMirror } from '../app/mirror';
+import { get } from '../app/data';
+import { type Back, type Size, type SizeRow, type TypeId, typeOf, TYPES } from '../app/types';
+import { Choices, Measure, PhotoButton, useInches } from './bits';
 
 export interface Info { name: string; type: TypeId; size: Size; back: Back; toeLeft: boolean; heel?: number | undefined }
 const WHERE = (t: TypeId) => { const k = typeOf(t).kind; return k === 'trousers' || k === 'skirt' ? 'across the waistband, end to end' : 'straight across, armpit to armpit'; };
-export function Details({ info, set, onBack, backBusy, hasBack }: { info: Info; set: (p: Partial<Info>) => void; onBack: (f: File) => void; backBusy: string; hasBack: boolean }) {
+export function Details({ info, set, onBack, backBusy, hasBack, sizes }: { sizes?: SizeRow[] | undefined; info: Info; set: (p: Partial<Info>) => void; onBack: (f: File) => void; backBusy: string; hasBack: boolean }) {
   const t = typeOf(info.type), shoe = t.kind === 'shoe';
   return (
     <div className="space-y-5">
@@ -24,6 +27,7 @@ export function Details({ info, set, onBack, backBusy, hasBack }: { info: Info; 
               ? <div className="mt-3 max-w-60"><Measure needed label="Flat width" hint={`Lay it flat and measure ${WHERE(info.type)}.`} min={15} max={120} value={info.size.cm || undefined} onSet={(cm) => { if (cm) set({ size: { how: 'measured', cm } }); }} /></div>
               : <p className="mt-2 text-sm text-muted">Measuring is what makes the fit real. Without it, the item is sized to match what you pick here.</p>}
           </div>
+          {!!sizes?.length && <Sizes rows={sizes} info={info} set={set} />}
           <div>
             <p className="mb-1.5 text-sm font-semibold">What does the back look like?</p>
             <Choices label="Back" options={[{ id: 'plain', label: 'Plain, same colour' }, { id: 'same', label: 'Like the front' }, ...(hasBack ? [{ id: 'photo' as const, label: 'My photo of it' }] : [])]} value={info.back} onPick={(back) => set({ back })} />
@@ -35,3 +39,19 @@ export function Details({ info, set, onBack, backBusy, hasBack }: { info: Info; 
   );
 }
 export const TypePicker = ({ value, onPick }: { value: TypeId | undefined; onPick: (t: TypeId) => void }) => <Choices label="Kind of item" options={TYPES} value={value} onPick={onPick} />;
+/** The shop's size table, with the size nearest to the person marked. */
+function Sizes({ rows, info, set }: { rows: SizeRow[]; info: Info; set: (p: Partial<Info>) => void }) {
+  const r = useMirror().reading, inch = useInches(), l = cleanSizes(rows), known = get().me.set, near = r && known ? nearSize(l, info.type, r) : null, k = inch ? 2.54 : 1, unit = inch ? 'in' : 'cm';
+  const say = (v?: [number, number]) => (v ? [...new Set(v.map((x) => Math.round((x / k) * 2) / 2))].join(' to ') : ''), parts = (['chest', 'waist', 'hips', 'width'] as const).filter((p) => l.some((o) => o[p]));
+  if (!l.length) return null;
+  return (
+    <div>
+      <p className="text-sm font-semibold">The shop’s sizes, in {unit}</p>
+      {near && <p className="mt-1 text-sm">{near.size} is nearest to your {near.part} of {Math.round(near.yours / k)} {unit}{near.off > 1 ? `, but you are ${Math.max(1, Math.round(near.off / k))} ${unit} outside it` : ''}. {near.part === 'chest' ? 'Shops cut differently, so take it as a hint.' : 'Take it as a hint.'}</p>}
+      {!near && !known && <p className="mt-1 text-sm">Fill in your shape on the Me screen to see which size is nearest to you.</p>}
+      <div className="mt-2 max-w-full overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="text-muted"><th className="py-1 pr-3 font-normal">Size</th>{parts.map((p) => <th key={p} className="py-1 pr-3 font-normal">{{ chest: 'Chest', waist: 'Waist', hips: 'Hips', width: 'Flat width' }[p]}</th>)}</tr></thead>
+        <tbody>{l.map((o) => <tr key={o.size} className={`border-t border-line ${near?.size === o.size ? 'font-semibold text-accent' : ''}`}><th scope="row" className="py-2 pr-3 font-semibold">{o.size}</th>{parts.map((p) => <td key={p} className="py-2 pr-3 tabular-nums">{p === 'width' && o.width ? <button type="button" className="min-h-11 cursor-pointer font-semibold text-accent underline" onClick={() => set({ size: { how: 'measured', cm: (o.width![0] + o.width![1]) / 2 } })}>{say(o.width)}</button> : say(o[p])}</td>)}</tr>)}</tbody></table></div>
+      {parts.includes('width') && <p className="mt-1 text-sm text-muted">Tap a flat width to see that size on you.</p>}
+    </div>
+  );
+}

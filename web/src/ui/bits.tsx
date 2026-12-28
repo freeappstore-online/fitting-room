@@ -8,6 +8,7 @@ const PATHS = {
   me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5', plus: 'M12 5v14M5 12h14', camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', pictures: 'M4 5h16v14H4zM4 16l4.5-4.5 4 4 3-3L20 17M15 9.5h.01',
   share: 'M12 15V4M8 7.5 12 3.5l4 4M5 12v8h14v-8', shuffle: 'M4 7h3c5 0 5 10 10 10h3M4 17h3c1.7 0 2.8-1.1 3.7-2.6M14 9.3C14.8 8 15.7 7 17 7h3M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5', save: 'M7 4h10v16l-5-4-5 4z',
   face: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 10h.01M15 10h.01M9 15c1.7 1.3 4.3 1.3 6 0', feet: 'M4 6h5v6l8 2.5c2 .6 3 1.8 3 3.5H4z', body: 'M12 6.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 9.5l6-1 6 1M12 8.5V14M12 14l-3 7.5M12 14l3 7.5', back: 'M15 5l-7 7 7 7', left: 'M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12h-2', right: 'M15 14l5-5-5-5M20 9h-9a6 6 0 0 0 0 12h2',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1', paste: 'M8 5H5v16h14V5h-3M9 3h6v4H9zM9 12h6M9 16h4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l4.5 4.5',
   bin: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5', undo: 'M9 14 4 9l5-5M4 9h10a5.5 5.5 0 0 1 0 11h-3', check: 'M5 12.5 10 17.5 19.5 7', erase: 'M8 20h12M5 15.5 14 6.5l5.5 5.5-8 8H8.5z', brush: 'M20 4 10.5 13.5M8 13c-3 0-2 4-5 5.5 2.5 2 8 1.5 8-2.5a3 3 0 0 0-3-3z', tapPlus: 'M12 8v8M8 12h8M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', tapMinus: 'M8 12h8M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', flip: 'M12 3v18M9 7 3.5 17H9zM15 7l5.5 10H15z', edit: 'M4 20h4L19 9l-4-4L4 16z',
 } as const;
 export type IconName = keyof typeof PATHS;
@@ -59,7 +60,7 @@ export function Measure({ label, hint, value, onSet, min, max, kg = false, neede
       <label htmlFor={id} className="block text-sm font-semibold">{label}</label>
       <div className={`mt-1 flex min-h-11 items-center rounded-xl border bg-paper px-3 focus-within:border-accent ${bad ? 'border-danger' : 'border-line-strong'}`}>
         <input id={id} inputMode="decimal" autoComplete="off" value={text} placeholder={placeholder} aria-invalid={!!bad} aria-describedby={`${id}h`} onChange={(e) => setText(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} className="w-full min-w-0 bg-transparent py-2 outline-none placeholder:text-muted" />
-        <span className="pl-2 text-sm text-muted">{unit}</span>
+        <span className="shrink-0 pl-2 text-sm whitespace-nowrap text-muted">{unit}</span>
       </div>
       <p id={`${id}h`} role={bad ? 'alert' : undefined} className={`mt-1 text-xs ${bad ? 'text-danger' : 'text-muted'}`}>{bad || hint}</p>
     </div>
