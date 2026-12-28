@@ -1,6 +1,7 @@
 // The heavy sums run here, away from the screen, so the app never freezes while clothes go on.
 import { type BodyData, fit, type Fitted, type Measures, readBody } from './body';
 import { bleed, guessBack, plainBack, trim } from './cloths';
+import { colourCut } from './colourcut';
 import { type FaceFit, type FaceMap, fitFace, headTurn, type Landmark, mouthGap } from './face';
 import { prepareFace } from './facephoto';
 import { growHair, type HairStyle } from './hair';
@@ -56,6 +57,8 @@ const jobs = {
     const clean = fill(outline, w, h), front = bleed(t.pic, clean);
     return { front, outline, marks: kind === 'shoe' ? {} : guessMarks(kind, outline), back: kind === 'shoe' ? 'plain' as const : guessBack(t.pic, clean), toeLeft: kind === 'shoe' ? guessToeLeft(outline) : false };
   },
+  /** Finds an item by its colours, for browsers that can't run the recognition tool. */
+  colour({ photo, x, y }: { photo: Pic; x: number; y: number }) { return colourCut(photo, x, y); },
   marks({ kind, outline }: { kind: Kind; outline: P2[] }) { return guessMarks(kind, outline); },
   /** A likely back for an item that was only photographed from the front. */
   plain({ front, outline, kind }: { front: Pic; outline: P2[]; kind: Kind }) { return plainBack(front, fill(outline, front.width, front.height), kind === 'trousers'); },

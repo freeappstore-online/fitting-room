@@ -7,6 +7,7 @@ import type { Stage } from '../engine/stage';
 import { ask, boot } from './engine';
 import { find, get, listen, open, picture } from './data';
 import { picOf } from './pics';
+import { mend } from './samples';
 import { cmPerPx, type FitNote, type Item, type Me, type Reading, typeOf } from './types';
 
 export interface Mirror { stage: Stage | null; busy: string | null; share: number; trouble: string | null; reading: Reading | null; notes: FitNote[]; faceColours: { skin: string; hair: string; eyes: string } | null }
@@ -53,14 +54,15 @@ async function person(stage: Stage, me: Me) {
 let lookKey = '';
 async function clothes(stage: Stage, force: boolean) {
   const { wears, pose } = get(), r = m.reading; if (!r) return;
-  const on = wears.flatMap((w) => { const it = find(w.id); return it ? [{ w, it, t: typeOf(it.type) }] : []; });
+  let on = wears.flatMap((w) => { const it = find(w.id); return it ? [{ w, it, t: typeOf(it.type) }] : []; });
   const lk = JSON.stringify([pose, on.map(({ w, it }) => [key(it), w.tucked])]);
   if (!force && lk === lookKey) return;
   const names = on.length ? `Putting on ${on.length === 1 ? on[0]!.it.name : `${on.length} items`}` : 'Standing up';
   set({ busy: names, share: 0.05 });
   for (const { it } of on) if (!stage.hasCloth(key(it))) {
     const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
-    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined });
+    // An item without its photo stays off, instead of showing as a black shape.
+    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined }); else on = on.filter((x) => x.it.id !== it.id);
   }
   const shoe = on.find((x) => x.t.kind === 'shoe')?.it;
   const garments = on.flatMap(({ w, it, t }) => (t.kind === 'shoe' ? [] : [{ shape: { id: it.id, kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, r) }, tucked: !!w.tucked, outer: t.group === 'outer' }]));
@@ -91,7 +93,7 @@ export async function start() {
   started = true;
   try {
     set({ trouble: null, busy: 'Getting the fitting room ready' });
-    const [raw, S] = await Promise.all([boot(), import('../engine/stage'), open()]);
+    const [raw, S] = await Promise.all([boot(), import('../engine/stage'), open().then(mend)]);
     set({ stage: new S.Stage(raw) });
     listen(() => void run());
     await run();

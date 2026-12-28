@@ -1,6 +1,7 @@
 // Step one of a scan: say what is clothing and what is background.
 import { type PointerEvent as Press, useEffect, useRef, useState } from 'react';
 import { Spinner } from '@freeappstore/sdk/ui';
+import { cutAt } from '../app/cutout';
 import { Button, IconButton, Notice, says } from './bits';
 
 type Tool = 'plus' | 'minus' | 'paint' | 'rub';
@@ -26,13 +27,13 @@ export function Cutter({ photo, first, onDone }: { photo: HTMLCanvasElement; fir
   const tap = async (x: number, y: number, add: boolean, fresh = false) => {
     setBusy(true); setBad('');
     try {
-      const { cutAt } = await import('../../vision/vision'), f = await cutAt(photo, x, y);
+      const f = await cutAt(photo, x, y);
       if (!fresh) keep();
       const m = shape.current; let n = 0;
       for (let j = 0, i = 0; j < H; j++) { const v = Math.min(Math.floor(((j + 0.5) * f.h) / H), f.h - 1) * f.w; for (let k = 0; k < W; k++, i++) { const a = f.data[v + Math.min(Math.floor(((k + 0.5) * f.w) / W), f.w - 1)]! * 255; if (add) m[i] = Math.max(m[i]!, a); else m[i] = Math.min(m[i]!, 255 - a); if (m[i]! > 127) n++; } }
       setSome(n > W * H * 0.004);
       if (n <= W * H * 0.004) setBad('Nothing was found there. Tap the middle of the item.');
-    } catch (e) { setBad(`The cutting tool could not run. ${says(e)}`); }
+    } catch (e) { setBad(`The cutting tool could not run. You can still rub over the item with the brush. ${says(e)}`); }
     paint(); setBusy(false);
   };
   useEffect(() => { paint(); if (!first) void tap(0.5, 0.5, true, true); }, []); // eslint-disable-line

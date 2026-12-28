@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, Spinner, useToast } from '@freeappstore/sdk/ui';
 import { readShot, sane, type Shot, TROUBLE } from '../app/bodyscan';
+import { findPerson } from '../app/cutout';
 import { setMe, useData } from '../app/data';
 import { openPhoto } from '../app/pics';
 import type { Me } from '../app/types';
@@ -15,7 +16,7 @@ export function BodyScan({ go }: { go: Go }) {
   const take = async (file: File, which: 'front' | 'side') => {
     setBusy(which); setBad((b) => ({ ...b, [which]: undefined })); setShots((s) => ({ ...s, [which]: undefined }));
     try {
-      const c = await openPhoto(file, 1600), { findPerson } = await import('../../vision/vision'), p = await findPerson(c);
+      const c = await openPhoto(file, 1600), p = await findPerson(c);
       if (!p) throw new Error('Nobody was found in that photo. Stand in good light, with your whole body in the picture.');
       const r = readShot(p, me.height, which === 'side');
       if (!r.ok) throw new Error(TROUBLE[r.why]);

@@ -15,21 +15,26 @@ export const useData = () => useSyncExternalStore(listen, get, get);
 let store: LocalStore | undefined;
 const memory = new Map<string, unknown>(), urls = new Map<string, string>();
 const WHY: Record<string, string> = { quota: 'This device is out of space, so the last change was not saved. Free some space or delete a few items.', unavailable: 'This browser is not letting the app save. Changes last until you close it.' };
+/** The store takes letters, digits, dots, dashes and underscores in a name, and nothing else. */
+export const slot = (key: string) => key.replace(/:/g, '.');
+const failed = new Set<string>();
 async function save(key: string, value: unknown): Promise<boolean> {
   memory.set(key, value);
   if (!store) return false;
-  const r = await putRecord(store, key, value);
-  if (!r.ok) { set({ trouble: WHY[r.reason] ?? 'The last change could not be saved on this device.' }); return false; }
-  if (state.trouble) set({ trouble: null });
+  const r = await putRecord(store, slot(key), value);
+  // The warning stays until the very thing that failed is saved, so that a later save can't hide it.
+  if (!r.ok) { failed.add(key); set({ trouble: WHY[r.reason] ?? 'The last change could not be saved on this device.' }); return false; }
+  failed.delete(key);
+  if (state.trouble && !failed.size) set({ trouble: null });
   return true;
 }
 async function load<T>(key: string): Promise<T | undefined> {
   if (memory.has(key)) return memory.get(key) as T;
   if (!store) return undefined;
-  const r = await getRecord<T>(store, key);
+  const r = await getRecord<T>(store, slot(key));
   return r.ok ? r.value : undefined;
 }
-async function drop(key: string) { memory.delete(key); if (store) await deleteRecord(store, key); }
+async function drop(key: string) { memory.delete(key); failed.delete(key); if (store) await deleteRecord(store, slot(key)); }
 
 let opening: Promise<void> | undefined;
 export const open = () => (opening ??= (async () => {
@@ -57,6 +62,10 @@ export async function pictureUrl(key: string): Promise<string | undefined> {
   const again = urls.get(key); if (again) return again;
   const u = URL.createObjectURL(blobOf(b)); urls.set(key, u); return u;
 }
+/** Items whose picture is missing from this device. */
+export async function pictureless() { const l: Item[] = []; for (const i of state.items) if (!await picture(`${i.id}:front`)) l.push(i); return l; }
+/** Says that these items lost their photo, until they are deleted or scanned again. */
+export const warnLost = (ids: string[], trouble: string) => { for (const id of ids) failed.add(`pic:${id}:front`); set({ trouble }); };
 const forgetPicture = async (key: string) => { const u = urls.get(key); if (u) { URL.revokeObjectURL(u); urls.delete(key); } await drop(`pic:${key}`); };
 export const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 export const find = (id: string) => state.items.find((i) => i.id === id);
@@ -112,13 +121,15 @@ export async function backup(): Promise<Backup> {
 export const isBackup = (v: unknown): v is Backup => {
   const b = v as Partial<Backup> | null, num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
   return !!b && typeof b === 'object' && !!b.me && num(b.me.height) && Array.isArray(b.items) && Array.isArray(b.outfits) && !!b.pictures && typeof b.pictures === 'object'
-    && b.items.every((i) => !!i && typeof i.id === 'string' && Array.isArray(i.outline) && i.outline.length > 5 && num(i.w) && num(i.h) && typeof i.marks === 'object' && typeof i.type === 'string')
-    && b.outfits.every((o) => !!o && typeof o.id === 'string' && Array.isArray(o.wears)) && Object.values(b.pictures).every((p) => typeof p === 'string');
+    && b.items.every((i) => !!i && typeof i.id === 'string' && /^[\w-]{1,40}$/.test(i.id) && Array.isArray(i.outline) && i.outline.length > 5 && num(i.w) && num(i.h) && typeof i.marks === 'object' && typeof i.type === 'string')
+    && b.outfits.every((o) => !!o && typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) && Array.isArray(o.wears)) && Object.values(b.pictures).every((p) => typeof p === 'string');
 };
 /** Brings a backup back beside what is already here; the same item is replaced. */
 export async function restore(b: Backup, person: boolean) {
   let ok = true;
-  for (const [k, v] of Object.entries(b.pictures)) if (k !== 'face' || person) ok = await keepPicture(k, un64(v)) && ok;
+  // Only pictures that belong to something in the backup.
+  const own = new Set([...b.items.flatMap((i) => [`${i.id}:front`, `${i.id}:back`]), ...b.outfits.map((o) => `outfit:${o.id}`), ...(person ? ['face'] : [])]);
+  for (const [k, v] of Object.entries(b.pictures)) if (own.has(k)) ok = await keepPicture(k, un64(v)) && ok;
   const bump = b.items.map((i) => ({ ...i, rev: (find(i.id)?.rev ?? i.rev) + 1 })), ids = new Set(b.items.map((i) => i.id)), looks = new Set(b.outfits.map((o) => o.id));
   ok = await keepItems([...bump, ...state.items.filter((i) => !ids.has(i.id))]) && ok;
   const outfits = [...b.outfits, ...state.outfits.filter((o) => !looks.has(o.id))]; set({ outfits }); ok = await save('outfits', outfits) && ok;

@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { readShot, sane } from '../app/bodyscan';
-import { isBackup } from '../app/data';
+import { isBackup, slot } from '../app/data';
 import { advise, trim } from '../app/facescan';
 import { cmPerPx, flatWidth, type Item, putOn, type TypeId, typeOf } from '../app/types';
+import { colourCut } from '../engine/colourcut';
 import { shuffled } from '../ui/MirrorScreen';
 
 const it0 = (id: string, type: TypeId): Item => ({ id, name: id, type, w: 100, h: 100, outline: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0.5], [0, 0.2]], marks: { pitL: [20, 40], pitR: [70, 40] }, size: { how: 'measured', cm: 50 }, back: 'same', added: 0, worn: [], rev: 1 });
@@ -41,4 +42,14 @@ it('knows its own backups', () => {
   const good = { me: { height: 170 }, items: all, outfits: [], pictures: { a: 'AA==' } };
   expect(isBackup(good)).toBe(true); expect(isBackup(JSON.parse(JSON.stringify(good)))).toBe(true);
   for (const bad of [null, 3, {}, { ...good, items: [{ id: 'x' }] }, { ...good, me: {} }, { ...good, pictures: { a: 1 } }, { ...good, items: [null] }]) expect(isBackup(bad)).toBe(false);
+});
+it('gives every saved thing a name the store accepts', () => {
+  // The store refuses other characters, and a refused picture is lost when the app closes.
+  for (const k of ['me', 'items', 'wearing', 'pic:face', 'pic:sample-tee:front', 'pic:m1x2y3abcde:back', 'pic:outfit:m1x2y3abcde']) expect(slot(k)).toMatch(/^[A-Za-z0-9._-]{1,64}$/);
+});
+it('cuts an item out by its colours', () => {
+  const w = 120, h = 160, data = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let i = 0; i < w * h; i++) { const x = i % w, y = Math.floor(i / w), on = x > 30 && x < 90 && y > 40 && y < 120, n = (i * 37) % 9; data.set(on ? (y % 12 < 3 ? [140 + n, 20, 40, 255] : [225 + n, 222, 220, 255]) : [150 + n, 120 + n, 95, 255], i * 4); }
+  const c = colourCut({ data, width: w, height: h }, 0.5, 0.5), at = (x: number, y: number) => c.data[Math.floor(y * c.h) * c.w + Math.floor(x * c.w)]! > 0.5;
+  expect([at(0.5, 0.5), at(0.3, 0.3), at(0.7, 0.7), at(0.1, 0.5), at(0.5, 0.9), at(0.85, 0.3)]).toEqual([true, true, true, false, false, false]);
 });
