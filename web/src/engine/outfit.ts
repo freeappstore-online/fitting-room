@@ -61,7 +61,7 @@ export class Dresser {
       let w = this.worn.get(k);
       if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
       const { X, N } = settle(p, w, here, 60);
-      covered(Q, to!.N, D.nBody, X, N, p.edge, hidden);
+      covered(Q, to!.N, D.nBody, X, N, p.edge, hidden, 4.4);
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, 1.6, 3.4, 3);
       const hide = new Uint8Array(w.m.n);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;

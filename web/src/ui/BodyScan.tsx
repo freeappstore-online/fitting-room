@@ -37,7 +37,7 @@ export function BodyScan({ go }: { go: Go }) {
       <section className="min-w-0 rounded-2xl bg-panel p-3">
         <h3 className="text-lg font-bold">{title}</h3><p className="mt-1 text-sm">{how}</p>
         {s ? <div className="relative mt-3"><img src={s.url} alt={`Your ${which} photo`} className="mx-auto max-h-56 rounded-xl" /><p className="mt-1 flex items-center justify-center gap-1 text-sm font-semibold text-success"><Icon name="check" />Outline found</p></div> : null}
-        {busy === which && <p role="status" className="mt-3 flex items-center gap-2 text-sm"><Spinner size={18} />Finding your outline</p>}
+        {busy === which && <div role="status" className="mt-3 flex items-center gap-2 text-sm"><Spinner size={18} />Finding your outline</div>}
         {bad[which] && <div className="mt-3"><Notice tone="bad">{bad[which]}</Notice></div>}
         <div className="mt-3 flex flex-wrap gap-2"><PhotoButton camera="environment" disabled={!!busy} onFiles={(f) => void take(f[0]!, which)}>{s ? 'Again' : 'Camera'}</PhotoButton><PhotoButton disabled={!!busy} onFiles={(f) => void take(f[0]!, which)}>Choose</PhotoButton></div>
       </section>

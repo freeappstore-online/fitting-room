@@ -53,3 +53,16 @@ it('keeps a typed size only when it makes sense', async () => {
   await type('181'); expect(d.get().me.height).toBe(181); expect(d.get().me.set).toBe(true);
   await type('18'); expect(d.get().me.height).toBe(181); expect(s.text()).toContain('Between 130 and 215 cm'); await s.close();
 });
+it('opens a shop link, and says so when a shop refuses', async () => {
+  const s = await show('/add'); await press(s.host, 'Online');
+  const type = async (v: string) => { const f = s.host.querySelector<HTMLInputElement>('form input')!; await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(f, v); f.dispatchEvent(new Event('input', { bubbles: true })); }); };
+  const seen: [string, RequestInit | undefined][] = [];
+  vi.stubGlobal('fetch', async (u: RequestInfo | URL, i?: RequestInit) => { seen.push([String(u), i]); if (String(u).includes('closed')) throw new TypeError('Failed to fetch'); return new Response(JSON.stringify({ title: 'Red Wool Jumper', images: ['//cdn.open-shop.com/a.jpg'] }), { status: 200, headers: { 'content-type': 'application/json' } }); });
+  await type('https://open-shop.com/products/red-jumper?v=1'); await press(s.host, 'Open the link');
+  expect(s.text()).toContain('Red Wool Jumper'); expect(s.host.querySelector('img')!.getAttribute('src')).toBe('https://cdn.open-shop.com/a.jpg');
+  expect(seen[0]![0]).toBe('https://open-shop.com/products/red-jumper.js'); expect(seen[0]![1]).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
+  await type('https://closed.com/item'); await press(s.host, 'Open the link');
+  expect(s.text()).toContain('closed.com doesn’t let the app read its page'); expect(seen.filter(([u]) => u.includes('closed'))).toHaveLength(1);
+  // Words never go anywhere by themselves: the AI needs a sign-in, a key and a press.
+  await type('a blue linen shirt'); await act(async () => { await new Promise((r) => setTimeout(r, 200)); }); expect(s.text()).toContain('Let an AI find it in shops'); expect(s.text()).toMatch(/Sign in with Google|Open my keys/); expect(seen.some(([u]) => /openai|proxy/.test(u) || u.includes('linen'))).toBe(false); await s.close();
+});

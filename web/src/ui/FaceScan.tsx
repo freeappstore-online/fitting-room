@@ -25,7 +25,7 @@ export function FaceScan({ go }: { go: Go }) {
       {shot ? <img src={shot.url} alt="The photo, trimmed to your face" className="mx-auto mt-4 max-h-[46svh] rounded-2xl" /> : (
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-[0.95rem]"><li>Look straight at the camera, held level with your eyes.</li><li>Relaxed face, mouth closed, no glasses, hair off your forehead.</li><li>Soft, even light, such as facing a window. One-sided light leaves shadows on the 3D face.</li></ul>
       )}
-      {busy && <p role="status" className="mt-4 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</p>}
+      {busy && <div role="status" className="mt-4 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</div>}
       {bad && <div className="mt-4"><Notice tone="bad">{bad}</Notice></div>}
       {shot && shot.advice.length > 0 && <div className="mt-4"><Notice><p className="font-semibold">You can use it, but another photo would look better.</p><ul className="mt-1 list-disc pl-5">{shot.advice.map((a) => <li key={a}>{a}</li>)}</ul></Notice></div>}
       {shot && <Button tone="main" className="mt-4 w-full" disabled={!!busy} onClick={() => void use()}>Use this face</Button>}

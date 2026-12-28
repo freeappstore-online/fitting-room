@@ -4,7 +4,7 @@ import { keepOutfit, toggle, tuck, uid, useData, wear, woreToday } from '../app/
 import { mirror, useMirror } from '../app/mirror';
 import { addSamples } from '../app/samples';
 import { find } from '../app/data';
-import { type FitNote, GROUPS, type Group, type Item, typeOf, type Wear } from '../app/types';
+import { type FitNote, GROUPS, type Group, type Item, typeOf, type TypeId, type Wear } from '../app/types';
 import { Button, Choices, CutOut, IconButton, Notice, says, useInches } from './bits';
 import { StageView } from './StageView';
 
@@ -41,7 +41,7 @@ export function MirrorScreen({ go }: { go: Go }) {
   const measured = m.notes.filter((n) => n.measured && on.has(n.id));
   const save = async () => {
     try {
-      const id = uid(); const b = await pictureOf(360, 640); const names = d.wears.map((w) => find(w.id)?.name).filter(Boolean) as string[];
+      const id = uid(); const b = await pictureOf(360, 640); const rank = (x: TypeId) => GROUPS.findIndex((g) => g.id === typeOf(x).group), names = d.wears.flatMap((w) => find(w.id) ?? []).sort((a, c) => rank(a.type) - rank(c.type)).map((i) => i.name);
       const ok = await keepOutfit({ id, name: names.slice(0, 2).join(' + ') || 'Outfit', wears: d.wears, at: Date.now(), worn: [], rev: 1 }, new Uint8Array(await b.arrayBuffer()));
       toast.show(ok ? 'Outfit saved' : 'The outfit could not be saved');
     } catch (e) { toast.show(says(e)); }
