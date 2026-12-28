@@ -42,9 +42,14 @@ export function guessBack(p: Pic, mask: Float32Array): BackStyle {
 export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic {
   const { width: w, height: h } = front, out = pic(w, h);
   const col = new Float32Array(h * 3), has = new Uint8Array(h);
+  const span = (y: number) => { let a = -1, z = -1; for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; } return [a, z] as const; };
+  // Sleeves widen the upper rows, and their shaded ends would draw a band across the back, so a top's colours come from its body only.
+  const low: (readonly [number, number])[] = [], mid = (k: 0 | 1) => low.map((s) => s[k]).sort((p, q) => p - q)[low.length >> 1]!;
+  for (let y = Math.floor(h * 0.6); y < h * 0.88; y += 4) { const s = span(y); if (s[1] - s[0] > w * 0.08) low.push(s); }
+  const body = !bottom && low.length > 4 ? [mid(0), mid(1)] as const : null;
   for (let y = 0; y < h; y++) {
-    let a = -1, z = -1;
-    for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; }
+    let [a, z] = span(y);
+    if (body && a >= 0 && Math.min(z, body[1]) - Math.max(a, body[0]) > w * 0.08) { a = Math.max(a, body[0]); z = Math.min(z, body[1]); }
     if (z - a < w * 0.08) continue;
     const c: number[][] = [[], [], []];
     for (const [f, t] of [[0.1, 0.2], [0.8, 0.9]] as const) for (let x = a + (z - a) * f; x < a + (z - a) * t; x++) { const i = (y * w + Math.round(x)) * 4; if (mask[i / 4]! > 0.5) for (let k = 0; k < 3; k++) c[k]!.push(front.data[i + k]!); }
@@ -56,16 +61,12 @@ export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic 
   if (last < 0) return front;
   for (let y = 0; y < last; y++) for (let k = 0; k < 3; k++) col[y * 3 + k] = col[last * 3 + k]!;
   for (let y = last; y < h; y++) if (has[y]) last = y; else for (let k = 0; k < 3; k++) col[y * 3 + k] = col[last * 3 + k]!;
-  // Fine weave and soft folds come from the front's own light and dark, blurred so prints vanish.
-  const L = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) L[i] = front.data[i * 4]! * 0.3 + front.data[i * 4 + 1]! * 0.59 + front.data[i * 4 + 2]! * 0.11;
-  void bottom;
+  // A little weave and soft folding, so it doesn't look painted.
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, n = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1, g = 1 + (n - 0.5) * 0.05 + 0.025 * Math.sin(x / (w * 0.045) + Math.sin(y / (h * 0.09)) * 1.4);
     for (let k = 0; k < 3; k++) out.data[i * 4 + k] = col[y * 3 + k]! * g;
     out.data[i * 4 + 3] = 255;
   }
-  void L;
   return out;
 }
 /** Trims a photo and its mask to the garment, at most `size` pixels on the long side. */
