@@ -2,6 +2,7 @@
 import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
 import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
 import { normals as normalsOf, type V3 } from './math';
+import { type Field } from './sdf';
 import { makePattern, type Kind, type Marks, type P2, type Pattern } from './pattern';
 import { makeShoe, type Shoe } from './shoes';
 
@@ -13,6 +14,43 @@ export interface DrawnShoe { id: string; pos: Float32Array; nor: Float32Array; u
 export interface Look { Q: Float32Array; eyes: [V3, V3]; head: Float64Array; hidden: Uint8Array; hiddenBasics: Uint8Array; clothes: Drawn[]; shoes?: DrawnShoe; covers: boolean; tall: number }
 
 const rank = (w: Wearing) => (w.outer ? 4 : w.shape.kind === 'trousers' || w.shape.kind === 'skirt' ? 2 : w.tucked ? 1 : 3);
+
+/** How far round a trouser leg is at its hem, cm: the wider of the two. */
+const hemGirth = (p: Pattern) => { const c = p.cm, w = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]) * 2; return Math.max(w(c.hemOutL!, c.hemInL!), w(c.hemOutR!, c.hemInR!)); };
+/** The opening of each shoe: how far round it is, and which points are down inside it. */
+export function collar(s: DrawnShoe): { girth: number; tuck: (X: Float32Array, i: number, leg: Field) => boolean } {
+  const n = s.sole.length / 2, A = 24, feet: { x: number; z: number; Y: Float32Array; R: Float32Array }[] = []; let girth = 0;
+  const way = (u: number, v: number) => Math.round(((Math.atan2(v, u) / Math.PI + 1) * A) / 2) % A;
+  for (let f = 0; f < 2; f++) {
+    const on: number[] = [], Y = new Float32Array(A).fill(-1), R = new Float32Array(A); let x = 0, z = 0;
+    for (let i = f * n; i < (f + 1) * n; i++) if (s.sole[i] === 2) on.push(i * 3);
+    if (on.length < 6) continue;
+    for (const i of on) { x += s.pos[i]! / on.length; z += s.pos[i + 2]! / on.length; }
+    for (const i of on) { const u = s.pos[i]! - x, v = s.pos[i + 2]! - z, a = way(u, v); Y[a] = Math.max(Y[a]!, s.pos[i + 1]!); R[a] = Math.max(R[a]!, Math.hypot(u, v)); }
+    // Directions with no point of the opening take the nearest one that has.
+    const full = [...Y.keys()].filter((a) => Y[a]! >= 0), far = (a: number, b: number) => Math.min(Math.abs(a - b), A - Math.abs(a - b));
+    const near = [...Y.keys()].map((a) => full.reduce((p, q) => (far(q, a) < far(p, a) ? q : p)));
+    let g = 0; near.forEach((q, a) => { const o = near[(a + 1) % A]!, t = (2 * Math.PI) / A; g += Math.sqrt(R[q]! ** 2 + R[o]! ** 2 - 2 * R[q]! * R[o]! * Math.cos(t)); });
+    girth = Math.max(girth, g); feet.push({ x, z, Y: Float32Array.from(near, (q) => Y[q]!), R: Float32Array.from(near, (q) => R[q]!) });
+  }
+  const g = new Float64Array(3), at = (x: number, z: number) => { let b = feet[0]!; for (const f of feet) if (Math.hypot(x - f.x, z - f.z) < Math.hypot(x - b.x, z - b.z)) b = f; return { b, a: way(x - b.x, z - b.z), r: Math.hypot(x - b.x, z - b.z) }; };
+  return {
+    girth,
+    /** Draws cloth in towards the opening, and tells which points are down inside the shoe. */
+    tuck: (X, i, leg) => {
+      if (!feet.length) return false;
+      let x = X[i]!, z = X[i + 2]!; const { b, a, r } = at(x, z), up = X[i + 1]! - b.Y[a]!, most = b.R[a]! - 0.3 + Math.max(up, 0) * 0.55;
+      // In small steps, stopping at the leg, or a little under it where the shoe hides both.
+      if (up < 5) for (let q = r - 0.25; q > most - 0.25; q -= 0.25) {
+        const k = Math.max(q, most) / r, u = b.x + (X[i]! - b.x) * k, v = b.z + (X[i + 2]! - b.z) * k;
+        if (leg.at(u, X[i + 1]!, v, g) < (up < 0.4 ? -1.6 : 0.35)) break;
+        x = u; z = v;
+      }
+      X[i] = x; X[i + 2] = z;
+      return up < -0.4;
+    },
+  };
+}
 
 export class Dresser {
   readonly tape: Tape;
@@ -54,17 +92,20 @@ export class Dresser {
       // Tall boots go over the trousers, everything else goes under them.
       if (made.top < 22) F.addSurface(drawnShoe.pos, drawnShoe.nor, 0, drawnShoe.pos.length / 3, 2, 1, 0);
     }
+    const rim = drawnShoe && !shoes!.open && made!.top > 10.5 && made!.top < 22 ? collar(drawnShoe) : undefined;
     const tights = Q.slice(D.nBody * 3, (D.nBody + D.nTights) * 3), tightsN = normalsOf(tights, D.ttri);
     const done: { p: Pattern; w: Worn; X: Float32Array; N: Float32Array; hide: Uint8Array; id: string }[] = [];
     list.forEach((it, n) => {
       const p = this.pattern(it.shape), k = this.key(it.shape);
       let w = this.worn.get(k);
       if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
-      const { X, N } = settle(p, w, here, 60);
+      // A hem too narrow to go over a high shoe is worn inside it: only the leg holds it, and what the shoe covers isn't drawn.
+      const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12;
+      const { X, N } = settle(p, w, inside ? to! : here, 60), hide = new Uint8Array(w.m.n);
+      if (inside) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
       covered(Q, to!.N, D.nBody, X, N, p.edge, hidden, 4.4);
       // Right up to the hem, so the basics can't poke through it: the skin below is painted as basics too.
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, -1, 3.4, 3);
-      const hide = new Uint8Array(w.m.n);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
       for (const d of done) covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4);
       done.push({ p, w, X, N, hide, id: it.shape.id });
