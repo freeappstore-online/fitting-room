@@ -4,6 +4,7 @@ import { backFromPhoto, plainBackOf } from '../app/backs';
 import { addItem, get, toggle, uid } from '../app/data';
 import { ask } from '../app/engine';
 import { canvasFrom, jpeg, openPhoto, pixels } from '../app/pics';
+import { canPractise, practicePhoto } from '../app/samples';
 import { type TypeId, typeOf } from '../app/types';
 import type { Marks, P2 } from '../engine/pattern';
 import type { Pic } from '../engine/pixels';
@@ -18,16 +19,22 @@ type Cut = { front: Pic; outline: P2[]; marks: Marks; back: 'plain' | 'same'; to
 const STEPS = ['Outline', 'Points', 'Details'];
 export function Scan({ go }: { go: Go }) {
   const toast = useToast(), [type, setType] = useState<TypeId>(), [queue, setQueue] = useState<File[]>([]), [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [shape, setShape] = useState<Shape | null>(null), [cut, setCut] = useState<Cut | null>(null);
-  const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0);
+  const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false);
   const url = useMemo(() => cut && canvasFrom(cut.front).toDataURL('image/jpeg', 0.9), [cut]);
   useEffect(() => (photo ? pwa?.addBusyGuard(() => true) : undefined), [photo]);
   useEffect(() => { if (type) void import('../../vision/vision').then((v) => v.warmCutter()).catch(() => undefined); }, [type]);
   useEffect(() => { window.scrollTo(0, 0); }, [step, photo]);
   const open = async (files: File[]) => {
-    setBad(''); setCut(null); setShape(null); setBack(null); setInfo(null); setStep(0); setPhoto(null); setQueue(files);
+    setBad(''); setCut(null); setShape(null); setBack(null); setInfo(null); setStep(0); setPhoto(null); setPractice(false); setQueue(files);
     const f = files[0]; if (!f) return;
     setBusy('Opening the photo');
     try { setPhoto(await openPhoto(f, 1280)); } catch (e) { setBad(says(e)); setQueue(files.slice(1)); }
+    setBusy('');
+  };
+  const practise = async () => {
+    if (!type) return;
+    await open([]); setBusy('Laying out a sample');
+    try { setPhoto(await practicePhoto(type)); setPractice(true); } catch (e) { setBad(says(e)); }
     setBusy('');
   };
   const outlined = async (m: Shape) => {
@@ -53,7 +60,7 @@ export function Scan({ go }: { go: Go }) {
     try {
       const t = typeOf(type), id = uid(), n = get().items.filter((i) => i.type === type).length, front = await jpeg(canvasFrom(cut.front));
       const other = info.back === 'photo' ? back ?? undefined : info.back === 'plain' ? await plainBackOf(cut.front, cut.outline, type) : undefined;
-      const it = { id, name: info.name.trim() || (n ? `${t.label} ${n + 1}` : t.label), type, w: cut.front.width, h: cut.front.height, outline: cut.outline, marks: cut.marks, size: info.size, back: info.back, toeLeft: info.toeLeft, ...(info.heel !== undefined ? { heel: info.heel } : {}), added: Date.now(), worn: [], rev: 1 };
+      const it = { id, name: info.name.trim() || (practice ? `Practice ${t.label.toLowerCase().replace('t-', 'T-')}` : n ? `${t.label} ${n + 1}` : t.label), type, ...(practice ? { sample: true } : {}), w: cut.front.width, h: cut.front.height, outline: cut.outline, marks: cut.marks, size: info.size, back: info.back, toeLeft: info.toeLeft, ...(info.heel !== undefined ? { heel: info.heel } : {}), added: Date.now(), worn: [], rev: 1 };
       const ok = await addItem(it, front, other);
       toggle(it); setCount((c) => c + 1);
       toast.show(ok ? `${it.name} added` : `${it.name} is on, but it could not be saved`);
@@ -77,6 +84,7 @@ export function Scan({ go }: { go: Go }) {
         </ul>
         <div className="mt-4 flex flex-wrap gap-2"><PhotoButton tone="main" camera="environment" onFiles={(f) => void open(f)}>Take a photo</PhotoButton><PhotoButton many onFiles={(f) => void open(f)}>Choose photos</PhotoButton></div>
         <p className="mt-3 text-sm text-muted">You can choose several photos of the same kind of item at once. They stay on this device.</p>
+        {canPractise(t.id) && <Button tone="quiet" className="mt-1" disabled={!!busy} onClick={() => void practise()}>Practise with a sample first</Button>}
       </>}
       {busy && <p role="status" className="mt-4 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</p>}
       {bad && <div className="mt-4"><Notice tone="bad">{bad}</Notice></div>}
