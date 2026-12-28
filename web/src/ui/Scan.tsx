@@ -48,9 +48,9 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
     const p = await openPhoto(b, 1280), me = ++newest.current;
     await open([]); setType(w.type); setWeb(w); setShown(w.shown); setStep(LOOK); setPhoto(p);
     if (w.type && typeOf(w.type).kind === 'shoe') return;
-    const f = await findWearer(p).catch((e: unknown) => { console.warn(e); return null; }), on = !!f && await ask('worn', { photo: pixels(p), ...f, kind: 'top' }).then((r) => r.worn, () => false);
+    let sure = true; const f = await findWearer(p).catch((e: unknown) => { console.warn(e); sure = false; return null; }), on = !!f && await ask('worn', { photo: pixels(p), ...f, kind: 'top' }).then((r) => r.worn, () => false);
     if (newest.current !== me) return;
-    setWearer(f); setShown((o) => (on ? 'worn' : o === 'worn' ? 'flat' : o ?? 'flat'));
+    setWearer(f); if (sure) setShown((o) => (on ? 'worn' : o === 'worn' ? 'flat' : o ?? 'flat'));
   };
   /** From the Look step on to the outline: clothes on a person are cut out in one go, the rest with a tap. */
   const start = async () => {
@@ -129,7 +129,7 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
       {t?.kind === 'shoe' ? <p className="mt-4 text-sm">For shoes, the picture has to show one shoe exactly from the side. A pair, or shoes on a person, won’t work well.</p> : <>
         <h2 className="mt-5 text-xl font-bold">How is it shown?</h2>
         <div className="mt-2"><Choices label="How it is shown" options={HOW} value={shown} onPick={setShown} /></div>
-        {shown === undefined && <div role="status" className="mt-2 flex items-center gap-2 text-sm"><Spinner size={18} />Looking for a person in the picture</div>}
+        {shown === undefined && (wearer === undefined ? <div role="status" className="mt-2 flex items-center gap-2 text-sm"><Spinner size={18} />Looking for a person in the picture</div> : <p className="mt-2 text-sm text-muted">Pick the one that fits this picture.</p>)}
         {shown === 'worn' && <p className="mt-2 text-sm">The item is taken off the person and laid flat. It works best with one person, seen from the front, arms a little away from the body.</p>}
       </>}
       <Button tone="main" className="mt-5 w-full" disabled={!!busy || !type || (!shown && t?.kind !== 'shoe')} onClick={() => void start()}>{busy || 'Cut it out'}</Button>
@@ -166,7 +166,7 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
       {step === 1 && cut && url && t.kind !== 'shoe' && <><Points url={url} w={cut.front.width} h={cut.front.height} outline={cut.outline} kind={t.kind} marks={cut.marks} onMove={(marks) => setCut({ ...cut, marks })} /><Button tone="main" className="mt-3 w-full" onClick={() => setStep(2)}>The points are right</Button></>}
       {step === 2 && cut && info && <>
         {url && <svg aria-hidden="true" viewBox={`0 0 ${cut.front.width} ${cut.front.height}`} className="mx-auto mb-4 h-36"><clipPath id="scan-cut"><polygon points={cut.outline.map((p) => p.join(',')).join(' ')} /></clipPath><image href={url} width={cut.front.width} height={cut.front.height} clipPath="url(#scan-cut)" /></svg>}
-        <Details info={info} sizes={web?.sizes}  set={(p) => setInfo({ ...info, ...p })} onBack={(f) => void backPhoto(f)} backBusy={backBusy} hasBack={!!back} />
+        <Details info={info} sizes={web?.sizes} set={(p) => setInfo({ ...info, ...p })} onBack={(f) => void backPhoto(f)} backBusy={backBusy} hasBack={!!back} />
         <Button tone="main" className="mt-6 w-full" disabled={!!busy || !!backBusy} onClick={() => void save()}>{busy || (left > 1 ? 'Save and do the next one' : 'Try it on')}</Button>
       </>}
       {busy && step < 2 && <div role="status" className="mt-3 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</div>}

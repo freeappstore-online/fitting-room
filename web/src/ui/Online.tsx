@@ -76,7 +76,7 @@ export function Online({ app, onPicture }: { app: FreeAppStore; onPicture: (b: B
       </Notice></div>}
       {askAi && !busy && <AskAi app={app} ready={ai} link={link} onFind={() => void search()} />}
       {bad && <div className="mt-4"><Notice tone="bad">{bad}</Notice></div>}
-      {!busy && !stuck?.picture && found.map((f, n) => <section key={`${n}${f.name}`} className="mt-5"><h3 className="font-semibold">{f.name || 'The item'}</h3><p className="text-sm text-muted">{f.shop}{f.pictures.length > 1 ? `${f.shop ? '. ' : ''}Pick the picture that shows it best from the front.` : ''}</p>
+      {!busy && !stuck?.picture && found.map((f, n) => <section key={`${n}${f.name}`} className="mt-5"><h3 className="font-semibold">{f.name || 'The item'}</h3><p className="text-sm text-muted">{f.shop}{f.pictures.length > 1 ? `${f.shop ? '. ' : ''}Pick the picture that shows it best from the front, or from the side for shoes.` : ''}</p>
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">{f.pictures.map((u, i) => <li key={u}><button type="button" aria-label={`Use picture ${i + 1} of ${f.name || 'the item'}`} onClick={() => void pick(f, u)} className="flex h-36 w-full cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-panel outline-none focus-visible:ring-2 focus-visible:ring-accent"><img src={u} alt="" loading="lazy" referrerPolicy="no-referrer" className="max-h-full max-w-full object-contain" /></button></li>)}</ul></section>)}
       <p className="mt-6 text-sm text-muted">Pictures you choose or paste stay on this device. A link is opened straight from the shop.</p>
     </div>
