@@ -1,9 +1,10 @@
 // Dresses the figure in a whole outfit, inner layers first, and hands back plain arrays to draw.
 import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
-import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
+import { carry, covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, pushUp, putOn, settle, type Worn } from './cloth';
 import { buried, inside as within, pressed, under } from './layers';
 import { normals as normalsOf, type V3 } from './math';
 import { type Field } from './sdf';
+import { type Limb, limbOf, limbs, type Skin, spread, tucked } from './poke';
 import { type Fault, makePattern, type Kind, type Marks, Misfit, type P2, type Pattern } from './pattern';
 import { makeShoe, type Shoe } from './shoes';
 
@@ -59,7 +60,8 @@ export class Dresser {
   readonly tape: Tape;
   private who!: Dummy; private rest!: Float32Array;
   private patterns = new Map<string, Pattern>(); private worn = new Map<string, Worn>(); private poses = new Map<string, Posed>(); private shoeMade = new Map<string, Shoe>();
-  constructor(readonly D: BodyData) { this.tape = new Tape(D); }
+  private of: Limb[]; private bodyLimb: Uint8Array;
+  constructor(readonly D: BodyData) { this.tape = new Tape(D); this.of = limbs(D.bones); this.bodyLimb = limbOf(D.nBody, 4, D.bi, D.bw, this.of); }
   /** Sets the body: its shape, and the moves that give it the person's face. */
   person(f: { shape: Fitted['shape']; scale: number }, move?: Float32Array): Float32Array {
     this.rest = build(this.D, f);
@@ -73,6 +75,10 @@ export class Dresser {
   private pattern(s: GarmentShape) { const k = this.key(s); let p = this.patterns.get(k); if (!p) { p = makePattern(s.kind, s.outline, s.marks, s.w, s.h, s.cmPerPx); this.patterns.set(k, p); } return p; }
   private shoe(s: ShoeShape) { const k = `${s.id}|${s.length}|${s.heel}|${s.toeLeft}`; let p = this.shoeMade.get(k); if (!p) { p = makeShoe(s.outline, s.w, s.h, s); this.shoeMade.set(k, p); } return p; }
 
+  private dressed(s: GarmentShape, p: Pattern) { const k = this.key(s); let w = this.worn.get(k); if (!w) { w = putOn(this.who, p); this.worn.set(k, w); } return w; }
+  private limb(w: Worn) { return limbOf(w.m.n, 6, w.w.i, w.w.k, this.of); }
+  private skin(to: Posed): Skin { return { count: this.D.nBody, Q: to.Q, N: to.N, limb: this.bodyLimb, joint: (b) => this.tape.bone(to.Q, b) }; }
+
   dress(clothes: Wearing[], shoes: ShoeShape | undefined, poseName = 'stand', tick: (done: number, of: number) => void = () => undefined): Look {
     const { D, tape } = this, base: Pose = POSES[poseName] ?? POSES.stand!, left: Left[] = [];
     // One item that can't be worn must not keep the others off.
@@ -83,6 +89,12 @@ export class Dresser {
     const lift = made ? made.fore : 0, pk = JSON.stringify([pose, lift]);
     let to = this.poses.get(pk);
     if (!to) { to = posed(this.who, pose, [], lift, false); if (this.poses.size > 3) this.poses.clear(); this.poses.set(pk, to); }
+    const sleeves = (s: GarmentShape) => s.kind === 'top' || s.kind === 'dress';
+    // Hands hang outside a wide coat or skirt, not in it.
+    const on = clothes.flatMap((it) => { try { const p = this.pattern(it.shape), w = this.dressed(it.shape, p); return [{ X: carry(w, to!), limb: this.limb(w) }]; } catch { return []; } });
+    const out = Math.round(spread(this.skin(to), on));
+    if (out) { const wide: Pose = { ...pose, arm: Math.min((pose.arm ?? 0) + out, 38) }, wk = JSON.stringify([wide, lift]); to = this.poses.get(wk); if (!to) { to = posed(this.who, wide, [], lift, false); if (this.poses.size > 3) this.poses.clear(); this.poses.set(wk, to); } }
+    const skinned = this.skin(to);
     const Q = to.Q, hidden = new Uint8Array(D.nBody), hiddenBasics = new Uint8Array(D.nTights);
     const list = [...clothes].sort((a, b) => rank(a) - rank(b)), total = list.length + 1;
     tick(0, total);
@@ -104,11 +116,11 @@ export class Dresser {
     list.forEach((it, n) => {
       const got = spare(it.shape.id, () => {
         const p = this.pattern(it.shape), k = this.key(it.shape);
-        let w = this.worn.get(k);
-        if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
+        const w = this.dressed(it.shape, p);
         tick(n + 0.5, total);
         // A hem too narrow to go over a high shoe is worn inside it: only the leg holds it, and what the shoe covers isn't drawn.
-        const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12, s = settle(p, w, inside ? to! : here, 60);
+        const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12, at = inside ? to! : here; let s = settle(p, w, at, 60);
+        for (let r = 0; r < 2 && sleeves(it.shape) && pushUp(p, w, s.X, skinned.joint); r++) s = settle(p, w, at, 45);
         for (const q of s.X) if (!Number.isFinite(q)) { this.worn.delete(k); throw new Error('The cloth came apart.'); }
         return { p, w, inside, ...s };
       });
@@ -117,9 +129,14 @@ export class Dresser {
       if (inside && rim) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
       const mine = new Uint8Array(D.nBody);
       covered(Q, to!.N, D.nBody, X, N, p.edge, mine, 4.4);
-      for (let i = 0; i < mine.length; i++) if (mine[i]) hidden[i] = 1;
+      tucked(skinned, { X, N, edge: p.edge, limb: this.limb(w), sleeves: sleeves(it.shape) }, mine);
+      // Under loose cloth too, well away from its edges; an arm in front of a coat is left alone.
+      const loose = under(Q, to!.N, D.nBody, X, N, p.edge, 7), basicsUnder = under(tights, tightsN, D.nTights, X, N, p.edge, 7);
+      for (let i = 0; i < mine.length; i++) { if (loose[i] && this.bodyLimb[i] !== 1 && this.bodyLimb[i] !== 2) mine[i] = 1; if (mine[i]) hidden[i] = 1; }
+      for (let i = 0; i < hiddenBasics.length; i++) if (basicsUnder[i]) hiddenBasics[i] = 1;
       // Right up to the hem, so the basics can't poke through it: the skin below is painted as basics too.
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, -1, 3.4, 3);
+      tucked({ ...skinned, count: D.nTights, Q: tights, N: tightsN, limb: new Uint8Array(D.nTights) }, { X, N, edge: p.edge, limb: this.limb(w), sleeves: false }, hiddenBasics);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
       const below = done.length ? under(Q, to!.N, D.nBody, X, N, p.edge) : mine;
       for (const d of done) { covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4); buried(d.X, d.N, d.hide, Q, to!.N, below, X, N, p.edge); within(d.X, d.N, X, N, p.edge, to!.field, d.w.m.e); d.N = normalsOf(d.X, d.w.m.tri); }

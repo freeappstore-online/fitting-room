@@ -3,7 +3,7 @@ import { type BodyData, type Pose, rig, skin, type Tape } from './body';
 import { clamp, lerp, type M34, multiply, normals, smooth, type V3 } from './math';
 import type { P2, Pattern } from './pattern';
 import { Field } from './sdf';
-import { wrap } from './wrap';
+import { type Sleeves, wrap } from './wrap';
 
 export interface Dummy { D: BodyData; tape: Tape; rest: Float32Array; src: Uint16Array }
 export interface Posed { Q: Float32Array; N: Float32Array; M: M34[]; field: Field; lift: number }
@@ -165,7 +165,7 @@ export function dressPose(p: Pattern): Pose {
   return { arm: 50, elbow: 5, twist: 20, leg: 4, curl: 10 };
 }
 export interface Fitting { part: string; garment: number; body: number }
-export interface Worn { X: Float32Array; N: Float32Array; tri: Uint16Array; report: Fitting[]; m: Mesh; real: Float32Array; w: { i: Uint8Array; k: Float32Array }; from: M34[]; hold?: { y: Float32Array; k: Float32Array; base: number } }
+export interface Worn { X: Float32Array; N: Float32Array; tri: Uint16Array; report: Fitting[]; m: Mesh; real: Float32Array; w: { i: Uint8Array; k: Float32Array }; from: M34[]; hold?: { y: Float32Array; k: Float32Array; base: number }; sleeves: Sleeves }
 
 /** Girth of the body at height y (cm) in a posed state, torso or both legs. */
 function girthAt(b: Dummy, Q: Float32Array, y: number) { return b.tape.ring(Q, y).girth; }
@@ -238,7 +238,7 @@ export function putOn(b: Dummy, p: Pattern, layers: (pose: Pose) => Layer[] = ()
   const h = hold && { y: hold.y, k: hold.k };
   run(m, X, F, { steps: 80, iters: 12, gravity: 0.03, friction: 0.35, bend: 0.12, thick: 0.4, hold: h, floor: 0.3, wide: { e: wide[0]!, t: wide[1]!, b: wide[2]!, at: (s) => Math.max(1 - s / 30, 0) } });
   const w = bind(b, S, X, m);
-  return { X, N: normals(X, m.tri), tri: m.tri, report, m, real, w, from: S.M, hold };
+  return { X, N: normals(X, m.tri), tri: m.tri, report, m, real, w, from: S.M, hold, sleeves: W.sleeves };
 }
 
 /** Which bones each cloth point follows, taken from the nearest skin and evened out over the cloth. */
@@ -274,13 +274,40 @@ const inverse = (m: M34): M34 => {
   for (let i = 0; i < 3; i++) r[i * 4 + 3] = -(r[i * 4]! * m[3]! + r[i * 4 + 1]! * m[7]! + r[i * 4 + 2]! * m[11]!);
   return r;
 };
-/** Carries dressed cloth to another pose and lets it settle there. */
-export function settle(p: Pattern, w: Worn, to: Posed, steps = 60): { X: Float32Array; N: Float32Array } {
+/** Pushes a sleeve that runs on past the wrist up the arm, as people wear one, or the hand would come out through it. Says if it changed anything. */
+export function pushUp(p: Pattern, w: Worn, X: Float32Array, joint: (bone: string) => ArrayLike<number>, past = 2.5): boolean {
+  const m = w.m, k = (['L', 'R'] as const).map((s, h) => {
+    const e = joint('lowerarm01.' + s), t = joint('wrist.' + s), l = Math.hypot(t[0]! - e[0]!, t[1]! - e[1]!, t[2]! - e[2]!) || 1; let sum = 0, c = 0;
+    for (let i = 0; i < m.n; i++) if (w.sleeves.on[i] === 1 + h && p.edge[i]! < 0.3) { for (let q = 0; q < 3; q++) sum += ((X[i * 3 + q]! - t[q]!) * (t[q]! - e[q]!)) / l; c++; }
+    const over = c ? sum / c - past : 0;
+    return over > 0.7 ? Math.max(1 - (over * 1.05) / w.sleeves.long[h]!, 0.6) : 1;
+  });
+  if (k[0] === 1 && k[1] === 1) return false;
+  for (const [E, R] of [[m.e, m.r], [m.t, m.tr], [m.b, m.br]] as const) for (let l = 0; l < R.length; l++) {
+    const i = E[l * 2]!, j = E[l * 2 + 1]!, h = w.sleeves.on[i]! - 1; if (h < 0 || w.sleeves.on[j]! - 1 !== h || k[h] === 1) continue;
+    const dx = p.flat[j * 3]! - p.flat[i * 3]!, dy = p.flat[j * 3 + 1]! - p.flat[i * 3 + 1]!, t = (dx * w.sleeves.way[h]![0] + dy * w.sleeves.way[h]![1]) / (Math.hypot(dx, dy) || 1);
+    R[l] = R[l]! * Math.sqrt(1 + (k[h]! * k[h]! - 1) * t * t);
+  }
+  // The cloth starts out from there too, or the hand would still be caught in the cuff.
+  for (let i = 0; i < m.n; i++) {
+    const h = w.sleeves.on[i]! - 1; if (h < 0 || k[h] === 1) continue;
+    const o = w.sleeves.start[h]!, v = w.sleeves.way[h]!, u = Math.max((p.flat[i * 3]! - o[0]) * v[0] + (p.flat[i * 3 + 1]! - o[1]) * v[1], 0) * (1 - k[h]!);
+    for (let q = 0; q < 3; q++) w.X[i * 3 + q] = w.X[i * 3 + q]! - w.sleeves.arm[h]![q]! * u;
+  }
+  return true;
+}
+/** Carries dressed cloth to another pose. */
+export function carry(w: Worn, to: Posed): Float32Array {
   const n = w.m.n, X = new Float32Array(n * 3), R = to.M.map((m, i) => multiply(m, inverse(w.from[i]!)));
   for (let i = 0; i < n; i++) {
     const x = w.X[i * 3]!, y = w.X[i * 3 + 1]!, z = w.X[i * 3 + 2]!;
     for (let q = 0; q < 6; q++) { const k = w.w.k[i * 6 + q]!, m = R[w.w.i[i * 6 + q]!]!; if (k) for (let c = 0; c < 3; c++) X[i * 3 + c] = X[i * 3 + c]! + k * (m[c * 4]! * x + m[c * 4 + 1]! * y + m[c * 4 + 2]! * z + m[c * 4 + 3]!); }
   }
+  return X;
+}
+/** Carries dressed cloth to another pose and lets it settle there. */
+export function settle(p: Pattern, w: Worn, to: Posed, steps = 60, from?: Float32Array): { X: Float32Array; N: Float32Array } {
+  const n = w.m.n, X = from ?? carry(w, to);
   let hold: Hold | undefined;
   if (w.hold) { hold = { y: new Float32Array(n), k: w.hold.k }; for (let i = 0; i < n; i++) hold.y[i] = X[i * 3 + 1]!; }
   run(w.m, X, to.field, { steps, iters: 12, gravity: 0.03, friction: 0.4, bend: 0.12, thick: 0.4, hold, floor: 0.3 });

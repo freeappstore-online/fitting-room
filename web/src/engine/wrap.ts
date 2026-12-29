@@ -1,6 +1,6 @@
 // Wraps a flat garment round the body: every row of cloth goes on a ring just outside the skin, sleeves on rings round the arms.
 import type { Dummy } from './cloth';
-import { clamp, hull, lerp, smooth, type V3 } from './math';
+import { clamp, hull, lerp, norm, smooth, type V3 } from './math';
 import { inside, type P2, type Pattern } from './pattern';
 import type { Field } from './sdf';
 
@@ -38,10 +38,12 @@ function edgeOf(l: P2[], lo: number, count: number): Float32Array {
   return o;
 }
 
-export interface Wrapped { X: Float32Array; tight: Float32Array }
+export interface Wrapped { X: Float32Array; tight: Float32Array; sleeves: Sleeves }
+/** Which points are on a sleeve (1 at the left arm, 2 at the right), the way each sleeve runs in the photo, where it starts there and how long it is, cm, and the way the arm runs in this pose. */
+export interface Sleeves { on: Uint8Array; way: P2[]; start: P2[]; long: number[]; arm: V3[] }
 /** Places cloth points in cm for a body posed as Q; `up` turns garment heights into body heights. */
 export function wrap(b: Dummy, p: Pattern, Q: Float32Array, F: Field, up: (y: number) => number): Wrapped {
-  const n = p.side.length, X = new Float32Array(n * 3), tight = new Float32Array(n).fill(1), c = p.cm, g = new Float64Array(3), legs = p.kind === 'trousers';
+  const n = p.side.length, X = new Float32Array(n * 3), tight = new Float32Array(n).fill(1), sleeves: Sleeves = { on: new Uint8Array(n), way: [[0, 0], [0, 0]], start: [[0, 0], [0, 0]], long: [0, 0], arm: [[0, 0, 0], [0, 0, 0]] }, c = p.cm, g = new Float64Array(3), legs = p.kind === 'trousers';
   let y0 = 1e9, y1 = -1e9;
   for (let i = 0; i < n; i++) { const y = p.flat[i * 3 + 1]!; y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const lo = Math.floor(y0) - 1, H = Math.ceil(y1) - lo + 2, upper = !legs && p.kind !== 'skirt', pit = upper ? (c.pitL![1] + c.pitR![1]) / 2 : 1e9;
@@ -138,7 +140,8 @@ export function wrap(b: Dummy, p: Pattern, Q: Float32Array, F: Field, up: (y: nu
     const cs = sums(mid), slen = cs[K]!;
     for (let k = 0; k <= K; k++) { const m0 = mid[Math.max(k - 2, 0)]!, m1 = mid[Math.min(k + 2, K)]!, l = Math.hypot(m1[0] - m0[0], m1[1] - m0[1]) || 1, u = up1[k]!, v = un[k]!; half[k] = Math.max(Math.abs(((u[0] - v[0]) * (m1[1] - m0[1]) - (u[1] - v[1]) * (m1[0] - m0[0])) / l), 3); }
     const l1 = Math.hypot(e[0] - a[0], e[1] - a[1], e[2] - a[2]), l2 = Math.hypot(w[0] - e[0], w[1] - e[1], w[2] - e[2]);
-    const neck = Math.abs(c['neck' + S]![0]), s0 = clamp(sums(T)[from]! - (Math.abs(a[0]) - neck), 3, 15), kS = Math.min((l1 + l2 + 4 - s0) / slen, 1);
+    const neck = Math.abs(c['neck' + S]![0]), s0 = clamp(sums(T)[from]! - (Math.abs(a[0]) - neck), 3, 15), kS = Math.min((l1 + l2 + 4 - s0) / slen, 1), h = bone === 'L' ? 0 : 1, wx = mid[K]![0] - mid[0]![0], wy = mid[K]![1] - mid[0]![1], wl = Math.hypot(wx, wy) || 1;
+    sleeves.way[h] = [wx / wl, wy / wl]; sleeves.start[h] = mid[0]!; sleeves.long[h] = slen; sleeves.arm[h] = norm([w[0] - a[0], w[1] - a[1], w[2] - a[2]]);
     const prof = mid.map((_, k) => {
       const s = s0 + cs[k]! * kS, second = s > l1, o0 = second ? e : a, q0 = second ? w : e, l = second ? l2 : l1, d: V3 = [(q0[0] - o0[0]) / l, (q0[1] - o0[1]) / l, (q0[2] - o0[2]) / l], r = second ? s - l1 : s;
       const o: V3 = [o0[0] + d[0] * r, o0[1] + d[1] * r, o0[2] + d[2] * r], q = Math.hypot(d[0], d[1]), nr: V3 = [(-d[1] / q) * sg, (d[0] / q) * sg, 0];
@@ -170,7 +173,7 @@ export function wrap(b: Dummy, p: Pattern, Q: Float32Array, F: Field, up: (y: nu
         tg += wt * r.t;
       }
       for (let q = 0; q < 3; q++) X[i * 3 + q] = lerp(X[i * 3 + q]!, pos[q]!, m);
-      tight[i] = lerp(tight[i]!, tg, m);
+      tight[i] = lerp(tight[i]!, tg, m); sleeves.on[i] = 1 + h;
     }
   }
   // Anything left inside the body is lifted out.
@@ -180,5 +183,5 @@ export function wrap(b: Dummy, p: Pattern, Q: Float32Array, F: Field, up: (y: nu
     const s = p.side[i]!; if (s && g[2]! * s < 0 && d < -2) g[2] = s;
     const l = Math.hypot(g[0]!, g[1]!, g[2]!) || 1; for (let q = 0; q < 3; q++) X[o + q] = X[o + q]! - (g[q]! / l) * Math.max(d, -2);
   }
-  return { X, tight };
+  return { X, tight, sleeves };
 }
