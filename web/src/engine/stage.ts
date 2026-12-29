@@ -27,6 +27,9 @@ export class Stage {
   private frame = 0; private size = [0, 0]; private host: HTMLElement | null = null; private watch: ResizeObserver;
   private still = window.matchMedia('(prefers-reduced-motion: reduce)');
   onView?: (v: View) => void;
+  /** Called when the phone took the 3D drawing away and did not give it back. */
+  onLost?: () => void;
+  private gone = false;
 
   constructor(raw: ArrayBuffer) {
     const D: BodyData = readBody(raw.slice(0));
@@ -52,7 +55,9 @@ export class Stage {
     this.canvas.tabIndex = 0; this.canvas.setAttribute('role', 'img');
     this.canvas.setAttribute('aria-label', 'You in 3D. Drag to turn, pinch to zoom. Arrow keys turn and move, plus and minus zoom.');
     this.fingers(); this.canvas.addEventListener('keydown', this.keys);
-    this.canvas.addEventListener('webglcontextrestored', () => this.draw());
+    this.canvas.addEventListener('webglcontextlost', () => { this.gone = true; setTimeout(this.back, 2500); });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.gone = false; this.draw(); });
+    document.addEventListener('visibilitychange', this.shown);
     this.watch = new ResizeObserver(() => this.fit());
   }
   /** A soft pool of shadow under the feet. */
@@ -64,6 +69,17 @@ export class Stage {
     m.rotation.x = -Math.PI / 2; m.position.y = -0.4;
     return m;
   }
+  private back = () => { if (this.gone && !document.hidden) { this.gone = false; this.onLost?.(); } };
+  private shown = () => { if (!document.hidden) { this.draw(); if (this.gone) setTimeout(this.back, 1500); } };
+  /** Lets go of everything, for when another stage takes over. */
+  dispose() {
+    this.gone = false; delete this.onLost; delete this.onView; cancelAnimationFrame(this.frame); this.frame = 1; this.watch.disconnect(); this.canvas.remove(); this.host = null;
+    document.removeEventListener('visibilitychange', this.shown);
+    for (const k of [...this.tex.keys()]) this.dropCloth(k);
+    this.face?.dispose(); if (this.r instanceof THREE.WebGLRenderer) this.r.dispose();
+  }
+  /** Lets go of the pictures of clothes that are not in `keep`. */
+  keepCloths(keep: Set<string>) { for (const k of [...this.tex.keys()]) if (!keep.has(k)) this.dropCloth(k); }
   mount(host: HTMLElement) { this.host = host; host.append(this.canvas); this.watch.disconnect(); this.watch.observe(host); this.fit(); }
   unmount(host: HTMLElement) { if (this.host === host) { this.watch.disconnect(); this.canvas.remove(); this.host = null; } }
   private fit() {
