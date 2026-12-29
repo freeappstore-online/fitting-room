@@ -1,5 +1,6 @@
 // Turns the cut-out shape of a garment photo into front and back panels sewn at the sides.
 import Delaunator from 'delaunator';
+import { layOut, type Sleeve } from './spread';
 import { clamp } from './math';
 
 export type Kind = 'top' | 'sleeveless' | 'dress' | 'strapdress' | 'trousers' | 'skirt';
@@ -307,6 +308,19 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
   if (kind === 'trousers') deepest('crotch', 'hemInR', 'hemInL');
   else if (kind === 'top' || kind === 'dress') { const long = (S: string) => dist(marks['pit' + S]!, marks['cuffBot' + S]!) * cmPerPx > 18; if (long('R')) deepest('pitR', 'cuffBotR', 'hemR'); if (long('L')) deepest('pitL', 'hemL', 'cuffBotL'); }
   const run = (a: string, b: string): P2[] => { const r: P2[] = []; for (let i = at[a]!; ; i = (i + 1) % n) { r.push(O[i]!); if (i === at[b]!) break; } return r; };
+  // Sleeves that hang down over the body are laid out to the side first.
+  const laid: Sleeve[] = [];
+  if (kind === 'top' || kind === 'dress') for (const S of ['R', 'L'] as const) {
+    const right = S === 'R', outer = right ? run('neckR', 'cuffTopR') : run('cuffTopL', 'neckL').reverse(), under = right ? run('cuffBotR', 'pitR').reverse() : run('pitL', 'cuffBotL'), l = layOut(outer, under, right ? 1 : -1, cmPerPx, step);
+    if (!l) continue;
+    for (const k of order) marks[k] = O[at[k]!]!;
+    const pit = marks['pit' + S]!, tip = outer[l.tip]!, rest: P2[] = [];
+    // Clockwise, the right sleeve runs from shoulder to armpit and the left one back.
+    const a = O.indexOf(right ? tip : pit), b = O.indexOf(right ? pit : tip); for (let i = b; ; i = (i + 1) % n) { rest.push(O[i]!); if (i === a) break; }
+    O.splice(0, n, ...rest, ...(right ? l.line : [...l.line].reverse()));
+    marks['cuffTop' + S] = l.top; marks['cuffBot' + S] = l.bot; laid.push(l); place();
+  }
+  const inPhoto = (q: P2): P2 => { for (const l of laid) { const p = l.from(q); if (p) return p; } return q; };
   // Clockwise edges on screen, each open or sewn.
   type Edge = [string, string, boolean];
   const T: Edge[] = kind === 'trousers'
@@ -364,7 +378,7 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
       const a = poly[(i + m - 1) % m]!, b = poly[(i + 1) % m]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = ((b[1] - a[1]) / l) * inset, ny = (-(b[0] - a[0]) / l) * inset;
       return inside(poly, q[0] + nx, q[1] + ny) ? [q[0] + nx, q[1] + ny] : inside(poly, q[0] - nx, q[1] - ny) ? [q[0] - nx, q[1] - ny] : q;
     });
-    pts.forEach((_, i) => { const q = look[i]!; draw.push(ids[i]!); uv.push((q[0] / cmPerPx + ox) / picW, (-q[1] / cmPerPx + oy) / picH); back.push(s < 0 ? 1 : 0); });
+    pts.forEach((_, i) => { const q = look[i]!; draw.push(ids[i]!); const at = inPhoto([q[0] / cmPerPx + ox, -q[1] / cmPerPx + oy]); uv.push(at[0] / picW, at[1] / picH); back.push(s < 0 ? 1 : 0); });
     const d = Delaunator.from(pts).triangles;
     for (let i = 0; i < d.length; i += 3) {
       const a = d[i]!, b = d[i + 1]!, c = d[i + 2]!, A = pts[a]!, Bq = pts[b]!, C = pts[c]!;

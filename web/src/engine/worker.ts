@@ -9,13 +9,16 @@ import { growHair, type HairStyle } from './hair';
 import type { V3 } from './math';
 import { Dresser, type ShoeShape, type Wearing } from './outfit';
 import { type Fault, guessMarks, type Kind, makePattern, type Marks, Misfit, type P2, tidy, trace } from './pattern';
-import { type Lay, makeBlank, sew, type Shape, type Sizes } from './blank';
+import { type Lay, type Long, makeBlank, sew, type Shape, type Sizes, type Sleeve } from './blank';
 import { makeTile } from './fabric';
+import { assemble, likeliest, type Part, type Parts, type Quad } from './parts';
+import { seat, seatSleeve, seatWorn } from './seats';
 import { crop, fill, type Pic, pic } from './pixels';
 import { type Swatch, swatch } from './swatches';
+import { markWith } from './hints';
 import { guessToeLeft } from './shoes';
 import { unfold } from './unfold';
-import { type Classes, isWorn, wornCut } from './worn';
+import { type Classes, isWorn, readPose, wornCut } from './worn';
 
 export interface PersonSpec { gender: number; muscle: number; want: Measures; face?: { lm: Landmark[]; w: number; h: number }; hair: HairStyle }
 let D: BodyData, map: FaceMap, dr: Dresser, fitted: Fitted | undefined, fitKey = '';
@@ -30,6 +33,13 @@ function thin(o: P2[], off = 0.6): P2[] {
   const half = o.length >> 1; keep[0] = keep[half] = 1; go(0, half); go(half, o.length);
   return o.filter((_, i) => keep[i]).map((q): P2 => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]);
 }
+/** Whether an item with these points can be sewn at a usual size. */
+const sewable = (kind: Kind, w: number, h: number) => (outline: P2[], m: Marks) => {
+  const [a, b] = kind === 'trousers' || kind === 'skirt' ? [m.waistL, m.waistR] : [m.pitL, m.pitR];
+  try { makePattern(kind, outline, m, w, h, (kind === 'trousers' || kind === 'skirt' ? 40 : 52) / Math.max(a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0, 8)); return true; } catch { return false; }
+};
+interface Sewing { kind: Kind; shape: Shape; wide: number; loose: 0 | 1 | 2; sizes: Sizes; outer: boolean }
+const blankOf = (o: Sewing, side: number) => makeBlank(o.kind, o.shape, o.wide, o.loose, o.sizes, o.outer, side);
 const jobs = {
   async boot({ base }: { base: string }) {
     const [b, m] = await Promise.all([fetch(`${base}data/body.bin`), fetch(`${base}data/face.json`)]);
@@ -54,14 +64,14 @@ const jobs = {
   dress({ clothes, shoes, pose }: { clothes: Wearing[]; shoes?: ShoeShape; pose: string }, tick: (a: number, b: number) => void) { return dr.dress(clothes, shoes, pose, tick); },
   forget({ id }: { id: string }) { dr.forget(id); return true; },
   /** Cuts an item out of its photo: trims it, cleans the outline and guesses its points. */
-  cut({ photo, mask, kind }: { photo: Pic; mask: Float32Array; kind: Kind | 'shoe' }) {
+  cut({ photo, mask, kind, hints }: { photo: Pic; mask: Float32Array; kind: Kind | 'shoe'; /** Rough points in the photo, in pixels. */ hints?: Marks | undefined }) {
     const t = trim(photo, mask, 1024);
     if (!t) return null;
     const { width: w, height: h } = t.pic, line = trace(tidy(t.mask, w, h), w, h);
     if (line.length < 20) return null;
-    const outline = thin(line);
+    const at = kind === 'shoe' ? { outline: line, marks: {}, used: false } : markWith(kind, line, hints && Object.fromEntries(Object.entries(hints).map(([k, p]) => [k, t.map(p)])), w, h, sewable(kind, w, h)), outline = thin(at.outline);
     const clean = fill(outline, w, h), front = bleed(t.pic, clean);
-    return { front, outline, marks: kind === 'shoe' ? {} : guessMarks(kind, outline), back: kind === 'shoe' ? 'plain' as const : guessBack(t.pic, clean), toeLeft: kind === 'shoe' ? guessToeLeft(outline) : false };
+    return { front, outline, marks: at.used || kind === 'shoe' ? at.marks : guessMarks(kind, outline), used: at.used, back: kind === 'shoe' ? 'plain' as const : guessBack(t.pic, clean), toeLeft: kind === 'shoe' ? guessToeLeft(outline) : false };
   },
   /** Is a person wearing the clothes in this photo, and which part of it is the one item asked for? */
   worn({ photo, classes, points, kind }: { photo: Pic; classes: Classes; points: P2[]; kind: Kind }) { return { worn: isWorn(classes, points), cut: wornCut(photo, classes, points, kind) }; },
@@ -82,6 +92,8 @@ const jobs = {
   sews({ kind, outline, marks, w, h, cmPerPx }: { kind: Kind; outline: P2[]; marks: Marks; w: number; h: number; cmPerPx: number }): Fault | null {
     try { makePattern(kind, outline, marks, w, h, cmPerPx); return null; } catch (e) { return e instanceof Misfit ? e.fault : 'points'; }
   },
+  /** Puts roughly named points on an item that was cut out before; `used` says whether they made sense. */
+  place({ kind, outline, hints, w, h }: { kind: Kind; outline: P2[]; hints: Marks; w: number; h: number }) { const r = markWith(kind, outline, hints, w, h, sewable(kind, w, h)); const line = thin(r.outline); return { outline: line, marks: r.used ? r.marks : guessMarks(kind, line), used: r.used }; },
   marks({ kind, outline }: { kind: Kind; outline: P2[] }) { return guessMarks(kind, outline); },
   /** A likely back for an item that was only photographed from the front. */
   plain({ front, outline, kind }: { front: Pic; outline: P2[]; kind: Kind }) { return plainBack(front, fill(outline, front.width, front.height), kind === 'trousers'); },
@@ -100,9 +112,24 @@ const jobs = {
   /** One of the sample fabrics, as if photographed. */
   swatch({ kind, n }: { kind: Swatch; n: number }) { return swatch(kind, n); },
   /** Sews a whole garment from a fabric: a ready shape, with a front and a back picture. */
-  make({ kind, shape, wide, loose, sizes, outer, tile, lay, side }: { kind: Kind; shape: Shape; wide: number; loose: 0 | 1 | 2; sizes: Sizes; outer: boolean; tile: Pic; lay: Lay; side: number }) {
-    const b = makeBlank(kind, shape, wide, loose, sizes, outer, side), { front, back } = sew(b, tile, lay);
+  make({ tile, lay, side, ...o }: Sewing & { tile: Pic; lay: Lay; side: number }) {
+    const b = blankOf(o, side), { front, back } = sew(b, tile, lay);
     return { front, back, outline: b.outline, marks: b.marks, w: b.w, h: b.h };
+  },
+  /** The same from photos of the parts. The corners are 0..1 across and down their photo. */
+  join({ body, sleeve, rear, match, light, side, ...o }: Sewing & Parts & { side: number }) {
+    const b = blankOf(o, side), full = (p: Part | null) => p && { photo: p.photo, at: p.at.map(([x, y]): P2 => [x * p.photo.width, y * p.photo.height]) as Quad };
+    const { front, back } = assemble(b, { body: full(body)!, sleeve: full(sleeve), rear: full(rear), match, light });
+    return { front, back, outline: b.outline, marks: b.marks, w: b.w, h: b.h };
+  },
+  /** Which length and sleeves the photographed parts probably have. The corners are in pixels. */
+  likely({ offer, body, sleeve, ...o }: Sewing & { offer: { long: Long[]; sleeve?: Sleeve[] | undefined }; body: P2[]; sleeve: P2[] | null }) { return likeliest(o.shape, offer, body, sleeve, (shape) => blankOf({ ...o, shape }, 160)); },
+  /** Where the corners of a part probably are, 0..1 across and down. */
+  seats({ mask, kind }: { mask: { data: Float32Array; w: number; h: number }; kind: Kind | 'sleeve' }) { return kind === 'sleeve' ? { body: seatSleeve(mask), sleeve: null } : seat(mask, kind); },
+  /** The same on somebody who wears the item. */
+  seatsWorn({ photo, classes, points, kind }: { photo: Pic; classes: Classes; points: P2[]; kind: Kind }) {
+    const m = isWorn(classes, points) ? wornCut(photo, classes, points, kind) : null;
+    return m && seatWorn(readPose(points.map(([x, y]): P2 => [x * m.w, y * m.h])), m, kind);
   },
   face({ photo, lm }: { photo: Pic; lm: Landmark[] }) { return prepareFace(photo, lm); },
   /** Is a face photo good enough to use? */
