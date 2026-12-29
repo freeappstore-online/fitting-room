@@ -2,6 +2,7 @@
 
 Read README.md first. Rules for this app:
 - No photo, face point or body size may leave the device. Never add an upload, a hosted model call or a synced store for them.
+- One exception, in the private page for Claude alone (`web/claude/`, see README): a photo of clothes may go to Claude, one for each press of the button that says so, and only as the cut-out garment when someone is in the picture. Faces, body photos and sizes never go. The store app keeps the rule above in full: it sets no `host.reader`.
 - AI search may send only the typed words or a shop link. If a shop refuses to be read, say so and offer the picture route; never use a relay, copy or cache to get round it.
 - The 3D person is always dressed: the fitted basics in `engine/figure.ts` and `engine/outfit.ts` stay under everything. Body photos are asked for in fitted clothes only.
 - Say plainly that it shows the look, not the exact fit. Fit numbers show only for items whose width was measured.
