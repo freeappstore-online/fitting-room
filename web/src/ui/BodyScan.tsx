@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, Spinner, useToast } from '@freeappstore/sdk/ui';
 import { readShot, sane, type Shot, TROUBLE } from '../app/bodyscan';
-import { findPerson } from '../app/cutout';
+import { findPerson, useFreeTools } from '../app/cutout';
 import { setMe, useData } from '../app/data';
 import { openPhoto } from '../app/pics';
 import type { Me } from '../app/types';
@@ -12,6 +12,7 @@ type Found = NonNullable<Me['photo']>;
 interface Side { url: string; shot: Shot }
 export function BodyScan({ go }: { go: Go }) {
   const { me, ready } = useData(), toast = useToast(), [shots, setShots] = useState<{ front?: Side; side?: Side }>({}), [busy, setBusy] = useState(''), [bad, setBad] = useState<{ front?: string; side?: string }>({});
+  useFreeTools();
   const read = (s: Side | undefined, side: boolean) => (s ? readShot(s.shot, me.height, side) : null);
   const take = async (file: File, which: 'front' | 'side') => {
     setBusy(which); setBad((b) => ({ ...b, [which]: undefined })); setShots((s) => ({ ...s, [which]: undefined }));

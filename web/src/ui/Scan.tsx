@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FreeAppStore } from '@freeappstore/sdk';
 import { PageHeader, Spinner, useToast } from '@freeappstore/sdk/ui';
 import { backFromPhoto, plainBackOf } from '../app/backs';
-import { findWearer, overlay, type Wearer } from '../app/cutout';
+import { findWearer, overlay, tools, useFreeTools, type Wearer } from '../app/cutout';
 import { addItem, get, putItOn, uid } from '../app/data';
 import { ask } from '../app/engine';
 import type { Shown } from '../app/found';
@@ -35,9 +35,8 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
   const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false), [turns, setTurns] = useState(0);
   const url = useMemo(() => cut && canvasFrom(cut.front).toDataURL('image/jpeg', 0.9), [cut]);
   useEffect(() => (photo ? pwa?.addBusyGuard(() => true) : undefined), [photo]);
-  useEffect(() => { if (type) void import('../../vision/vision').then((v) => v.warmCutter()).catch(() => undefined); }, [type]);
-  // The photo tool takes a lot of a phone's memory, which the 3D person needs next.
-  useEffect(() => () => { void import('../../vision/vision').then((v) => v.dropCutter()).catch(() => undefined); }, []);
+  useEffect(() => { if (type) void tools().then((v) => v.warmCutter()).catch(() => undefined); }, [type]);
+  useFreeTools();
   useEffect(() => { window.scrollTo(0, 0); }, [step, photo]);
   const open = async (files: File[]) => {
     setWeb(null); setShown(undefined); setWearer(undefined); setDoubt(''); setBad(''); setCut(null); setShape(null); setBack(null); setInfo(null); setStep(0); setPhoto(null); setPractice(false); setQueue(files);
@@ -157,7 +156,7 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
       <div className="mt-3"><TypePicker value={type} onPick={setType} /></div>
       {t && <>
         <ul className="mt-5 list-disc space-y-1.5 pl-5 text-[0.95rem]">
-          {t.kind === 'shoe' ? <><li>One shoe only, seen exactly from the side.</li><li>Put it on the floor and hold the phone low, at the height of the shoe.</li></> : <><li>Lay it flat and smooth on a plain floor or bed, in a colour that stands out from it.</li><li>{t.kind === 'trousers' ? 'Spread the legs a little so there is a gap between them.' : t.kind === 'skirt' ? 'Button it up and let it lie in its own shape.' : 'Do it up, and spread the sleeves a little away from the sides.'}</li><li>Hold the phone straight above it, with the whole item in the picture.</li></>}
+          {t.kind === 'shoe' ? <><li>One shoe only, seen exactly from the side.</li><li>Put it on the floor and hold the phone low, at the height of the shoe.</li></> : <><li>Lay it flat and smooth on a plain floor or bed, in a colour that stands out from it.</li><li>{t.kind === 'trousers' ? 'Spread the legs a little so there is a gap between them.' : t.kind === 'skirt' ? 'Button it up and let it lie in its own shape.' : 'Do it up, and spread the sleeves a little away from the sides.'}</li><li>Hold the phone straight above it, with the whole item in the picture.</li>{['jacket', 'coat', 'jumper'].includes(t.id) && <li>A hood isn’t shown on the 3D person yet. The rest of the item is.</li>}</>}
           <li>Even light, no flash.</li>
         </ul>
         <div className="mt-4 flex flex-wrap gap-2"><PhotoButton tone="main" camera="environment" onFiles={(f) => void open(f)}>Take a photo</PhotoButton><PhotoButton many onFiles={(f) => void open(f)}>Choose photos</PhotoButton></div>

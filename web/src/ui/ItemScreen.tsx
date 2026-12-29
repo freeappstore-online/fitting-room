@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ConfirmDialog, EmptyState, PageHeader, useToast } from '@freeappstore/sdk/ui';
 import { backFromPhoto, plainBackOf } from '../app/backs';
+import { useFreeTools } from '../app/cutout';
 import { addItem, editItem, find, picture, putItOn, removeItem, takeOff, useData, woreToday } from '../app/data';
 import { ask } from '../app/engine';
 import { safeLink, shopOf } from '../app/found';
@@ -21,6 +22,7 @@ export function ItemScreen({ id, go }: { id: string; go: Go }) {
 }
 function Editor({ it, on, go }: { it: Item; on: boolean; go: Go }) {
   const toast = useToast(), url = usePicture(`${it.id}:front`, it.rev), t = typeOf(it.type), [marks, setMarks] = useState<Marks | null>(null), [bin, setBin] = useState(false), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [wrong, setWrong] = useState('');
+  useFreeTools();
   const [hasBack, setHasBack] = useState(it.back === 'photo'), [draft, setDraft] = useState<Partial<Info>>({});
   const info: Info = { name: it.name, type: it.type, size: it.size, back: it.back, toeLeft: !!it.toeLeft, heel: it.heel, ...draft };
   const set = async (p: Partial<Info>) => {

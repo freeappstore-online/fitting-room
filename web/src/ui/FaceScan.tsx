@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PageHeader, Spinner, useToast } from '@freeappstore/sdk/ui';
+import { useFreeTools } from '../app/cutout';
 import { setFace } from '../app/data';
 import { type FaceShot, scanFace } from '../app/facescan';
 import { Button, Notice, PhotoButton, says } from './bits';
@@ -7,6 +8,7 @@ import type { Go } from './MirrorScreen';
 
 export function FaceScan({ go }: { go: Go }) {
   const toast = useToast(), [file, setFile] = useState<File | null>(null), [flip, setFlip] = useState(false), [shot, setShot] = useState<FaceShot | null>(null), [busy, setBusy] = useState(''), [bad, setBad] = useState('');
+  useFreeTools();
   const read = async (f: File, turned: boolean) => {
     setFile(f); setFlip(turned); setBusy('Finding your face'); setBad(''); setShot(null);
     try { setShot(await scanFace(f, turned)); } catch (e) { setBad(says(e)); }

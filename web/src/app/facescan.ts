@@ -1,5 +1,6 @@
 // Finds a face in a photo, checks that it is good enough, and trims the photo to it.
 import type { Landmark } from '../engine/face';
+import { tools } from './cutout';
 import { ask } from './engine';
 import { canvasOf, jpeg, openPhoto } from './pics';
 import type { FaceData } from './types';
@@ -22,7 +23,7 @@ export function advise(c: { turn: readonly number[]; mouth: number; size: number
   return out;
 }
 export async function scanFace(file: File, flip: boolean): Promise<FaceShot> {
-  const c = await openPhoto(file, 2048, flip), { findFaces } = await import('../../vision/vision'), all = await findFaces(c);
+  const c = await openPhoto(file, 2048, flip), { findFaces } = await tools(), all = await findFaces(c);
   const size = (l: Landmark[]) => Math.hypot(l[454]!.x - l[234]!.x, l[454]!.y - l[234]!.y), lm = [...all].sort((p, q) => size(q) - size(p))[0];
   if (!lm) throw new Error('No face was found. Face the camera in good light, with your whole face in the picture.');
   const t = trim(lm, c.width, c.height), k = Math.min(1, 1200 / Math.max(t.w, t.h)), o = canvasOf(Math.round(t.w * k), Math.round(t.h * k)), g = o.getContext('2d')!;
