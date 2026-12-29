@@ -11,6 +11,30 @@ export interface Flat { front: Pic; outline: P2[]; marks: Marks; hidden: number 
 const ROUND = 1.3, LIMB = 1.42;
 const smoothed = (a: number[], r: number) => { const b = a.map((_, i) => median(a.slice(Math.max(0, i - r), i + r + 1))); return b.map((_, i) => { const c = b.slice(Math.max(0, i - r), i + r + 1); return c.reduce((x, y) => x + y, 0) / c.length; }); };
 
+/** An open front, drawn shut: tells where a point of the closed front lies in the photo. Null when it is closed already. */
+function closed(out: (u: number, d: number) => P2, on: (x: number, y: number) => boolean, T: number, W: number, end: number) {
+  const N = 60, a: number[] = [], b: number[] = [], st = T / 200, at = (r: number) => (end * 0.99 * r) / N; let open = 0;
+  for (let r = 0; r <= N; r++) {
+    // The empty stretch nearest the middle that has cloth on both sides.
+    let from = NaN, best: [number, number] | null = null, seen = false;
+    for (let u = -W * 0.34; u <= W * 0.34; u += st) {
+      if (!on(...out(u, at(r)))) { if (seen && Number.isNaN(from)) from = u; continue; }
+      seen = true;
+      if (!Number.isNaN(from)) { if (u - from > T * 0.02 && Math.abs(u + from) / 2 < W * 0.17 && (!best || u - from > best[1] - best[0])) best = [from - st, u]; from = NaN; }
+    }
+    if (best) open++;
+    a.push(best ? best[0] : NaN); b.push(best ? best[1] : NaN);
+  }
+  if (open < N * 0.6) return null;
+  // Where a row shows nothing, the nearest one that does decides; then both edges run smoothly.
+  const whole = (l: number[]) => { const q = l.map((v, i) => { if (!Number.isNaN(v)) return v; for (let k = 1; k <= N; k++) for (const j of [i + k, i - k]) if (l[j] !== undefined && !Number.isNaN(l[j]!)) return l[j]!; return 0; }), m = q.map((_, i) => median(q.slice(Math.max(0, i - 2), i + 3))); return m.map((_, i) => { const w = m.slice(Math.max(0, i - 1), i + 2); return w.reduce((x, y) => x + y, 0) / w.length; }); }, A = whole(a), B = whole(b), IN = T * 0.018;
+  return (u: number, d: number, half: number) => {
+    const t = clamp(d / (end * 0.99), 0, 1) * N, i = Math.min(N - 1, Math.floor(t)), f = t - i, l = A[i]! + (A[i + 1]! - A[i]!) * f - IN, r = B[i]! + (B[i + 1]! - B[i]!) * f + IN;
+    // True to size along the front edges, stretched more and more towards the sides, which the photo shows at a slant.
+    const g = u < 0 ? -1 : 1, edge = u < 0 ? -l : r, room = Math.max(half * 0.94 - edge, half * 0.4), s = Math.min(Math.abs(u) / half, 1), k = Math.min(half / room, 1.9);
+    return g * (edge + room * (k * s - (k - 1) * s * s)) + (Math.abs(u) > half ? u - g * half : 0);
+  };
+}
 /** `mask` marks the garment in the photo (0..1), `pts` are the wearer's 33 body points in photo pixels. */
 export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, size = 1024): Flat | null {
   const { width: w, height: h } = photo, B = readPose(pts), T = B.long, W = B.wide, lower = kind === 'trousers' || kind === 'skirt', full = kind === 'top' || kind === 'dress', dress = kind === 'dress' || kind === 'strapdress';
@@ -22,9 +46,9 @@ export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, si
   /** From a point outwards to where the cloth ends, stepping over small gaps such as a hand or a strap. */
   const reach = (u: number, d: number, du: number, dd: number, max: number, gap = T * 0.04) => { let last = 0; for (let k = 0; k <= max; k += st) { if (on(...out(u + du * k, d + dd * k))) last = k; else if (k - last > gap) break; } return last; };
   const arms = [0, 1].map((s) => [B.sh[s]!, B.el[s]!, B.wr[s]!] as const), byArm = (s: number, u: number, d: number) => { const [x, y] = out(u, d), a = arms[s]!; return Math.min(toLine(x, y, a[0], a[1]), toLine(x, y, a[1], a[2])); };
-  const pitD = T * 0.25, trunk = W * 0.5;
+  const trunk = W * 0.5;
   // Where the cloth starts and ends down the middle.
-  const cols = [-0.14, -0.07, 0, 0.07, 0.14].map((f) => { let a = NaN, z = NaN; for (let d = lower ? -T * 0.55 : -T * 0.2; d < T * 4; d += st) if (on(...out(f * W, d))) { if (Number.isNaN(a)) a = d; if (!lower || !(kind === 'trousers' && d > T * 0.3)) z = d; } return [a, z] as const; }).filter((c) => !Number.isNaN(c[0]));
+  const cols = (lower ? [-0.14, -0.07, 0, 0.07, 0.14] : [-0.26, -0.19, -0.1, 0, 0.1, 0.19, 0.26]).map((f) => { let a = NaN, z = NaN; for (let d = lower ? -T * 0.55 : -T * 0.2; d < T * 4; d += st) if (on(...out(f * W, d))) { if (Number.isNaN(a)) a = d; if (!lower || !(kind === 'trousers' && d > T * 0.3)) z = d; } return [a, z] as const; }).filter((c) => !Number.isNaN(c[0]));
   if (cols.length < 2) return null;
   let start = median(cols.map((c) => c[0])), end = median(cols.map((c) => c[1]));
   if (!lower && end < T * 0.45) return null;
@@ -32,6 +56,8 @@ export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, si
   if (!lower && away(...out(0, end + st * 3))) end = Math.max(end, T * (dress ? 1.7 : 1.12));
   if (kind === 'skirt' && away(...out(0, end + st * 3))) end = Math.max(end, T * 1.1);
   const seenFrom = start;
+  // An open jacket is roomier than its two sides show in the photo, with deeper armholes.
+  const shut = full ? closed(out, on, T, W, end) : null, round = shut ? ROUND * 1.1 : ROUND, pitD = T * (shut ? 0.38 : 0.25);
   // A top worn over the waistband hides it.
   if (lower) start = Math.min(start, -T * 0.16);
   const expect = (d: number) => { const t = clamp((d - (lower ? -T * 0.3 : pitD)) / (hipD - (lower ? -T * 0.3 : pitD) || 1), 0, 1), waist = lower ? hw * 1.45 : trunk * 0.96, hips = hw * 1.85; return waist + (hips - waist) * t; };
@@ -47,6 +73,8 @@ export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, si
     }
     return smoothed(a, 4);
   });
+  // Sides that a hanging arm hides differently are really alike.
+  if (shut) for (let i = 0; i <= 60; i++) { const v = (sides[0]![i]! + sides[1]![i]!) / 2; sides[0]![i] = v; sides[1]![i] = v; }
   const half = (s: number, d: number) => { const from = lower ? start : pitD, to = kind === 'trousers' ? T * 0.12 : end, t = clamp((d - from) / (to - from), 0, 1) * 60, i = Math.min(59, Math.floor(t)), a = sides[s]!; return a[i]! + (a[i + 1]! - a[i]!) * (t - i); };
   type Strip = { poly: P2[]; src: (u: number, d: number) => P2 };
   const strips: Strip[] = [], line: P2[] = [], M: Marks = {};
@@ -96,7 +124,7 @@ export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, si
     }
   } else {
     // Wider round the chest than across the shoulders.
-    const wide = (d: number) => 1.06 + (ROUND - 1.06) * smooth(0, pitD, d), topD = (u: number) => { for (let d = -T * 0.32; d < T * 0.5; d += st) if (on(...out(u, d))) return d; return NaN; };
+    const wide = (d: number) => 1.06 + (round - 1.06) * smooth(0, pitD, d), topD = (u: number) => { for (let d = -T * 0.32; d < T * 0.5; d += st) if (on(...out(u, d))) return d; return NaN; };
     const neck = [0, 1].map((s): P2 => { const g = s ? 1 : -1; let best: P2 = [g * W * 0.24, -T * 0.1], v = 1e9; for (let t = 0.14; t <= (full ? 0.38 : 0.6); t += 0.01) { const d = topD(g * W * t); if (Number.isNaN(d)) continue; const e = d + Math.abs(t - 0.24) * W * (full ? 0.5 : 0.12); if (e < v) { v = e; best = [g * W * t, d]; } } return best; });
     // Both sides of the neck sit at much the same height.
     const ny = clamp((neck[0]![1] + neck[1]![1]) / 2, -T * 0.24, T * 0.12), nx = clamp((neck[1]![0] - neck[0]![0]) / 2, W * 0.16, W * (full ? 0.38 : 0.5));
@@ -141,7 +169,7 @@ export function unfold(photo: Pic, mask: Float32Array, pts: P2[], kind: Kind, si
     if (!full) { M.shoulderL = tip[0]!; M.shoulderR = tip[1]!; }
     // Armholes of a sleeveless top curve in below the shoulder.
     const hole = (s: number): P2[] => full ? [] : [0.3, 0.6, 0.85].map((t) => [tip[s]![0] + (pit[s]![0] - tip[s]![0]) * t ** 2.2, tip[s]![1] + (pit[s]![1] - tip[s]![1]) * t]);
-    strips.push({ poly: [...bodyTop, ...hole(1), ...right, ...left, ...hole(0).reverse(), tip[0]!], src: (u, d) => out(u / wide(d), d) });
+    strips.push({ poly: [...bodyTop, ...hole(1), ...right, ...left, ...hole(0).reverse(), tip[0]!], src: (u, d) => { const v = u / wide(d); return out(shut ? shut(v, d, half(v < 0 ? 0 : 1, Math.max(d, pitD))) : v, d); } });
     line.push(...bodyTop, ...(cr ?? []), ...hole(1), ...right, ...left, ...hole(0).reverse(), ...(cl ? [cl[1], cl[0]] : []), tip[0]!);
   }
   // Draw it: every point of the flat garment takes its colour from the same place on the wearer.

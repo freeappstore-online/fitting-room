@@ -1,7 +1,8 @@
 // Clothes on a person in a photo, such as a shop's model: which part of the picture is the one garment asked for,
 // cut out and ready to be laid flat (see unfold.ts).
-import { cost, joined, lab, mix } from './colourcut';
-import { clamp, smooth } from './math';
+import { joined, lab } from './colourcut';
+import { hemLine, openFront } from './layered';
+import { clamp } from './math';
 import type { Kind, P2 } from './pattern';
 import { blur, type Pic } from './pixels';
 
@@ -42,22 +43,17 @@ export function wornCut(photo: Pic, c: Classes, pts: P2[], kind: Kind, size = 42
   let on = cloth;
   if (!all) {
     const upSeed = (i: number) => !!cloth[i] && down(i) > 0.18 && down(i) < 0.72 && trunk(i) < B.wide * 0.36, lowSeed = (i: number) => !!cloth[i] && down(i) > 1.22 && leg(i) < T * 0.13;
-    let ups = 0, lows = 0;
-    for (let i = 0; i < n; i++) { if (upSeed(i)) ups++; if (lowSeed(i)) lows++; }
-    // By colour where top and bottoms differ, and otherwise by where the hips are.
-    const place = Float32Array.from({ length: n }, (_, i) => { const d = down(i); return arm(i) < T * 0.11 && d < 1.35 && leg(i) > T * 0.12 ? -6 : (d - 1.02) * 26; });
-    let D = place;
-    if (ups > 30 && lows > 30) {
-      const a = mix(L, upSeed, n), b = mix(L, lowSeed, n), diff = Float32Array.from({ length: n }, (_, i) => (cloth[i] ? clamp(cost(a, L, i) - cost(b, L, i), -12, 12) : 0));
-      let ok = 0; for (let i = 0; i < n; i++) if ((upSeed(i) && diff[i]! < 0) || (lowSeed(i) && diff[i]! > 0)) ok++;
-      const sure = ok / (ups + lows);
-      if (sure > 0.8) {
-        const r = Math.max(1, Math.round(T * 0.012)), soft = blur(diff, w, h, r, 2), here = blur(Float32Array.from(cloth), w, h, r, 2);
-        // Near the shoulders it is the top and below the knees it is the bottoms, whatever the colour.
-        D = Float32Array.from(soft, (v, i) => { const d = down(i); return v / Math.max(here[i]!, 0.2) + (smooth(1.3, 2, d) - smooth(0.85, 0.35, d)) * 9; });
-      }
-    }
-    on = Uint8Array.from(cloth, (v, i) => (v && D[i]! > 0 === lower ? 1 : 0));
+    const hem = hemLine({ L, w, h, cloth, skin }, B, arm, upSeed, lowSeed), r = Math.max(1, Math.round(T * 0.012));
+    const like = hem.like && blur(hem.like, w, h, r, 2), here = like && blur(Float32Array.from(cloth), w, h, r, 2);
+    const up = (i: number) => {
+      const x = i % w, y = (i - x) / w, past = down(i) - hem.at((x - B.top[0]) * ay - (y - B.top[1]) * ax); if (past <= 0) return true;
+      // A sleeve that hangs lower than the hem: close to an arm that is covered, and not clearly the other colour.
+      for (const s of [0, 1]) if (hem.sleeve[s]) { const a = Math.min(toLine(x, y, B.sh[s]!, B.el[s]!), toLine(x, y, B.el[s]!, B.wr[s]!)); if ((0.075 - a / T) * 70 + (like ? clamp(like[i]! / Math.max(here![i]!, 0.2), -4, 4) : 0) > 0) return true; }
+      return false;
+    };
+    on = Uint8Array.from(cloth, (v, i) => (v && up(i) !== lower ? 1 : 0));
+    // An open jacket: what shows between its two sides is another garment.
+    if (kind === 'top') { const gap = openFront({ L, w, h, cloth }, B, hem.at); if (gap) on = Uint8Array.from(on, (v, i) => (v && !gap[i] ? 1 : 0)); }
   }
   // Floor and shadow between and under the feet are not trouser legs.
   if (kind === 'trousers') { const knee = (B.kn[0][1] + B.kn[1][1]) / 2, foot = Math.max(B.an[0][1], B.an[1][1]) + T * 0.07; on = Uint8Array.from(on, (v, i) => { const y = Math.floor(i / w); return v && y < foot && (y < knee || leg(i) < T * 0.26) ? 1 : 0; }); }
@@ -67,6 +63,12 @@ export function wornCut(photo: Pic, c: Classes, pts: P2[], kind: Kind, size = 42
   let count = 0; for (const v of one) count += v;
   if (count < n * 0.006) return null;
   // Small gaps close, larger ones stay for the person to see.
+  const done = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (!one[i] && !done[i]) {
+    const hole = [i]; let edge = false; done[i] = 1;
+    for (let k = 0; k < hole.length; k++) { const j = hole[k]!, x = j % w; if (!x || x === w - 1 || j < w || j >= n - w) { edge = true; continue; } for (const q of [j - 1, j + 1, j - w, j + w]) if (!one[q] && !done[q]) { done[q] = 1; hole.push(q); } }
+    if (!edge && hole.length < T * T * 0.014) for (const j of hole) one[j] = 1;
+  }
   const soft = blur(Float32Array.from(one), w, h, 1, 2);
   return { data: Float32Array.from(soft, (v) => clamp((v - 0.5) * 2.4 + 0.5, 0, 1)), w, h };
 }

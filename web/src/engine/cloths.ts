@@ -43,9 +43,11 @@ export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic 
   const { width: w, height: h } = front, out = pic(w, h);
   const col = new Float32Array(h * 3), has = new Uint8Array(h);
   const span = (y: number) => { let a = -1, z = -1; for (let x = 0; x < w; x++) if (mask[y * w + x]! > 0.5) { if (a < 0) a = x; z = x; } return [a, z] as const; };
+  // The piece in the middle, without sleeves that hang beside it.
+  const run = (y: number) => { const c = w >> 1; if (!(mask[y * w + c]! > 0.5)) return span(y); let a = c, z = c; while (a > 0 && mask[y * w + a - 1]! > 0.5) a--; while (z < w - 1 && mask[y * w + z + 1]! > 0.5) z++; return [a, z] as const; };
   // Sleeves widen the upper rows, and their shaded ends would draw a band across the back, so a top's colours come from its body only.
   const low: (readonly [number, number])[] = [], mid = (k: 0 | 1) => low.map((s) => s[k]).sort((p, q) => p - q)[low.length >> 1]!;
-  for (let y = Math.floor(h * 0.6); y < h * 0.88; y += 4) { const s = span(y); if (s[1] - s[0] > w * 0.08) low.push(s); }
+  for (let y = Math.floor(h * 0.6); y < h * 0.95; y += 4) { const s = run(y); if (s[1] - s[0] > w * 0.08) low.push(s); }
   const body = !bottom && low.length > 4 ? [mid(0), mid(1)] as const : null;
   for (let y = 0; y < h; y++) {
     let [a, z] = span(y);
@@ -54,7 +56,10 @@ export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic 
     const c: number[][] = [[], [], []];
     for (const [f, t] of [[0.1, 0.2], [0.8, 0.9]] as const) for (let x = a + (z - a) * f; x < a + (z - a) * t; x++) { const i = (y * w + Math.round(x)) * 4; if (mask[i / 4]! > 0.5) for (let k = 0; k < 3; k++) c[k]!.push(front.data[i + k]!); }
     if (c[0]!.length < 3) continue;
-    for (let k = 0; k < 3; k++) { c[k]!.sort((p, q) => p - q); col[y * 3 + k] = c[k]![c[k]!.length >> 1]!; }
+    // The pixel most like all the others: a mean or a median of two colours would be a third one.
+    let best = 0, least = 1e12; const n = c[0]!.length, hop = Math.max(1, Math.floor(n / 40));
+    for (let i = 0; i < n; i += hop) { let t = 0; for (let j = 0; j < n; j += hop) t += Math.hypot(c[0]![i]! - c[0]![j]!, c[1]![i]! - c[1]![j]!, c[2]![i]! - c[2]![j]!); if (t < least) { least = t; best = i; } }
+    for (let k = 0; k < 3; k++) col[y * 3 + k] = c[k]![best]!;
     has[y] = 1;
   }
   let last = has.indexOf(1);
@@ -64,7 +69,9 @@ export function plainBack(front: Pic, mask: Float32Array, bottom: boolean): Pic 
   // A little weave and soft folding, so it doesn't look painted.
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, n = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1, g = 1 + (n - 0.5) * 0.05 + 0.025 * Math.sin(x / (w * 0.045) + Math.sin(y / (h * 0.09)) * 1.4);
-    for (let k = 0; k < 3; k++) out.data[i * 4 + k] = col[y * 3 + k]! * g;
+    // The back of a sleeve looks like its front.
+    const arm = body && mask[i]! > 0.5 ? Math.min(1, Math.max(0, Math.max(body[0] - x, x - body[1]) / (w * 0.03))) : 0;
+    for (let k = 0; k < 3; k++) out.data[i * 4 + k] = col[y * 3 + k]! * g * (1 - arm) + front.data[i * 4 + k]! * arm;
     out.data[i * 4 + 3] = 255;
   }
   return out;
