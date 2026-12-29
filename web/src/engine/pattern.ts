@@ -231,6 +231,9 @@ export function guessMarks(kind: Kind, outline: P2[]): Marks {
   return m;
 }
 
+/** Why a garment can't be sewn: its points are mixed up, or they make it far too big. */
+export type Fault = 'points' | 'size';
+export class Misfit extends Error { constructor(readonly fault: Fault) { super(fault); } }
 export interface Pattern {
   kind: Kind;
   /** Simulated points, flat, in cm: x across (wearer's left is +x), y up, z = +1 front, -1 back, 0 seam. */
@@ -252,6 +255,9 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
   const O = resample(outline, Math.max(1, (0.35 * gap) / cmPerPx), 3);
   if (area(O) < 0) O.reverse();
   const step = (0.35 * gap) / cmPerPx, marks: Marks = { ...given };
+  // Points in the wrong place can ask for a garment as big as a house, which would stop a phone.
+  const wideCm = (Math.max(...O.map((q) => q[0])) - Math.min(...O.map((q) => q[0]))) * cmPerPx, highCm = (Math.max(...O.map((q) => q[1])) - Math.min(...O.map((q) => q[1]))) * cmPerPx;
+  if (!(Math.max(wideCm, highCm) < 280)) throw new Misfit('size');
   /** Replaces the outline between two points (clockwise) with straight cuts through m. */
   const slit = (fromK: string, mK: string, toK: string) => {
     const from = marks[fromK]!, m = marks[mK]!, to = marks[toK]!, len = O.length, a = nearest(O, from), b0 = nearest(O, to), min = 1.5 / cmPerPx, A = O[a]!;
@@ -293,7 +299,9 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
   const deepest = (k: string, a: string, b: string) => {
     const w = Math.round(9 / cmPerPx / (dist(O[0]!, O[1]!) || 1)), A = O[at[a]!]!, B = O[at[b]!]!, mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, c = at[k]!;
     let best = -1, q = c;
-    for (let i = c - w; i <= c + w; i++) { const j = (i + n) % n, d = dist(O[j]!, [mx, my]); if (d > best && dist(O[j]!, O[c]!) < 9 / cmPerPx) { best = d; q = j; } }
+    // It has to stay between the points before and after it, or the garment would be sewn across itself.
+    const all = (at[b]! - at[a]! + n) % n;
+    for (let i = c - w; i <= c + w; i++) { const j = (i + 2 * n) % n, on = (j - at[a]! + n) % n; if (on < 2 || on > all - 2) continue; const d = dist(O[j]!, [mx, my]); if (d > best && dist(O[j]!, O[c]!) < 9 / cmPerPx) { best = d; q = j; } }
     at[k] = q;
   };
   if (kind === 'trousers') deepest('crotch', 'hemInR', 'hemInL');
@@ -366,6 +374,8 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
       if (ar > 0 === s > 0) tri.push(base + a, base + b, base + c); else tri.push(base + a, base + c, base + b);
     }
   }
+  // Panels that cover only a little of the cut-out would leave the person looking undressed.
+  { let got = 0; for (let i = 0; i < tri.length; i += 3) { const [a, b, c] = [draw[tri[i]!]! * 3, draw[tri[i + 1]!]! * 3, draw[tri[i + 2]!]! * 3]; got += Math.abs((flat[b]! - flat[a]!) * (flat[c + 1]! - flat[a + 1]!) - (flat[b + 1]! - flat[a + 1]!) * (flat[c]! - flat[a]!)) / 2; } if (!(got > Math.abs(area(O)) * cmPerPx ** 2 * 1.2)) throw new Misfit('points'); }
   const N = side.length, edge = new Float32Array(N);
   for (let i = 0; i < N; i++) { let d = 1e9; for (const q of open) d = Math.min(d, (q[0] - flat[i * 3]!) ** 2 + (q[1] - flat[i * 3 + 1]!) ** 2); edge[i] = Math.sqrt(d); }
   const cms: Record<string, P2> = {};
