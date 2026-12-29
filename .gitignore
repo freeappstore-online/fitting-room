@@ -14,3 +14,4 @@ dist
 # Copied from the recognition package at build time.
 /web/public/vision/vision_wasm_internal.js
 /web/public/vision/vision_wasm_internal.wasm
+dist-claude

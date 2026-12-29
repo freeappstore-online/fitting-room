@@ -4,6 +4,7 @@ import { pictureUrl } from '../app/data';
 import { type Item, looks } from '../app/types';
 
 const PATHS = {
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2',
   mirror: 'M7 3h10v14a5 5 0 0 1-10 0zM10 7l3-2M9 21h6', hanger: 'M12 8.5V8a2.2 2.2 0 1 0-2.2-2.2M12 8.5 21 15.5c1 .8.5 2.5-.8 2.5H3.8c-1.3 0-1.8-1.7-.8-2.5z', outfits: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
   me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5', plus: 'M12 5v14M5 12h14', camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', pictures: 'M4 5h16v14H4zM4 16l4.5-4.5 4 4 3-3L20 17M15 9.5h.01',
   share: 'M12 15V4M8 7.5 12 3.5l4 4M5 12v8h14v-8', shuffle: 'M4 7h3c5 0 5 10 10 10h3M4 17h3c1.7 0 2.8-1.1 3.7-2.6M14 9.3C14.8 8 15.7 7 17 7h3M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5', save: 'M7 4h10v16l-5-4-5 4z',

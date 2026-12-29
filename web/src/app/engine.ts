@@ -1,5 +1,6 @@
 // Asks the worker for sums and hands back the answers.
 import type { JobName, Jobs } from '../engine/worker';
+import { host } from './host';
 
 type Out<J extends JobName> = Awaited<ReturnType<Jobs[J]>>;
 interface Wait { job: JobName; ok(v: unknown): void; no(e: Error): void; tick?: ((a: number, b: number) => void) | undefined }
@@ -18,7 +19,7 @@ function stop(w: Worker) {
 
 function start(): Worker {
   if (worker) return worker;
-  const w = new Worker(new URL('../engine/worker.ts', import.meta.url), { type: 'module' });
+  const w = host.engine?.() ?? new Worker(new URL('../engine/worker.ts', import.meta.url), { type: 'module' });
   w.onmessage = (e: MessageEvent<{ id: number; tick?: [number, number]; ok?: boolean; value?: unknown; error?: string }>) => {
     const m = e.data, q = waits.get(m.id);
     quiet = 0;
@@ -42,7 +43,7 @@ function send<J extends JobName>(job: J, arg: Parameters<Jobs[J]>[0], tick?: (a:
 }
 /** Loads the 3D body once; gives its raw data for drawing. */
 export function boot(): Promise<ArrayBuffer> {
-  booted ??= send('boot', { base: new URL(import.meta.env.BASE_URL, window.location.href).href }).then((r) => r.raw).catch((e: unknown) => { booted = undefined; throw e; });
+  booted ??= send('boot', { base: new URL(import.meta.env.BASE_URL, document.baseURI).href }).then((r) => r.raw).catch((e: unknown) => { booted = undefined; throw e; });
   return booted;
 }
 export async function ask<J extends Exclude<JobName, 'boot'>>(job: J, arg: Parameters<Jobs[J]>[0], tick?: (a: number, b: number) => void): Promise<Out<J>> {
