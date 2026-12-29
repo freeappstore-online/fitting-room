@@ -7,7 +7,7 @@ import { ask } from '../app/engine';
 import { safeLink, shopOf } from '../app/found';
 import { wearable } from '../app/mirror';
 import { picOf } from '../app/pics';
-import { type Item, typeOf } from '../app/types';
+import { type Item, looks, typeOf } from '../app/types';
 import type { Marks } from '../engine/pattern';
 import { Button, CutOut, Notice, says, Section, usePicture } from './bits';
 import { Details, type Info, TypePicker } from './Details';
@@ -21,7 +21,7 @@ export function ItemScreen({ id, go }: { id: string; go: Go }) {
   return <Editor key={it.id} it={it} on={d.wears.some((w) => w.id === id)} go={go} />;
 }
 function Editor({ it, on, go }: { it: Item; on: boolean; go: Go }) {
-  const toast = useToast(), url = usePicture(`${it.id}:front`, it.rev), t = typeOf(it.type), [marks, setMarks] = useState<Marks | null>(null), [bin, setBin] = useState(false), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [wrong, setWrong] = useState('');
+  const toast = useToast(), url = usePicture(`${it.id}:front`, looks(it)), t = typeOf(it.type), [marks, setMarks] = useState<Marks | null>(null), [bin, setBin] = useState(false), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [wrong, setWrong] = useState('');
   useFreeTools();
   const [hasBack, setHasBack] = useState(it.back === 'photo'), [draft, setDraft] = useState<Partial<Info>>({});
   const info: Info = { name: it.name, type: it.type, size: it.size, back: it.back, toeLeft: !!it.toeLeft, heel: it.heel, ...draft };
@@ -60,10 +60,12 @@ function Editor({ it, on, go }: { it: Item; on: boolean; go: Go }) {
       <p className="mt-2 text-center text-sm text-muted">{ago(it.worn)}{it.worn.length > 1 ? `, ${it.worn.length} times in all` : ''}</p>
       {link && <p className="text-center text-sm"><a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold text-accent underline">See it at {shopOf(link)}</a></p>}
       <div className="mt-3 flex flex-wrap justify-center gap-2"><Button tone="main" onClick={() => { putItOn(it); go('/'); }}>{on ? 'See it on' : 'Try it on'}</Button><Button onClick={() => { void woreToday([{ id: it.id }]); toast.show('Marked as worn today'); }}>Wore it today</Button></div>
-      <div className="mt-6" onBlur={() => { if (draft.name !== undefined) { const n = draft.name.trim(); setDraft({}); if (n && n !== it.name) void editItem(it.id, { name: n }); } }}><Details info={info} sizes={it.sizes} set={(p) => void set(p)} onBack={(f) => void back(f)} backBusy={busy} hasBack={hasBack} /></div>
+      <div className="mt-6" onBlur={() => { if (draft.name !== undefined) { const n = draft.name.trim(); setDraft({}); if (n && n !== it.name) void editItem(it.id, { name: n }); } }}><Details info={info} made={!!it.made} sizes={it.sizes} set={(p) => void set(p)} onBack={(f) => void back(f)} backBusy={busy} hasBack={hasBack} /></div>
       {bad && <div className="mt-3"><Notice tone="bad">{bad}</Notice></div>}
-      {t.kind !== 'shoe' && url && <Section title="Points" note="If it sits oddly on you, one of these is usually in the wrong place."><Points url={url} w={it.w} h={it.h} outline={it.outline} kind={t.kind} marks={marks ?? it.marks} onMove={setMarks} />{marks && <div className="flex gap-2"><Button tone="main" onClick={() => void keepMarks(marks)}>Save the points</Button><Button onClick={() => { setMarks(null); setWrong(''); }}>Put them back</Button></div>}{wrong && <Notice tone="bad">{wrong}</Notice>}</Section>}
-      <Section title="Kind of item"><TypePicker value={it.type} onPick={(v) => void kind(v)} /></Section>
+      {it.made && <Section title="Fabric and shape" note="Pattern size and direction, sleeves, length, neck and how it fits."><Button onClick={() => go(`/make/${it.id}`)}>Change fabric or shape</Button></Section>}
+      {!it.made && t.kind !== 'shoe' && url && <Section title="Points" note="If it sits oddly on you, one of these is usually in the wrong place."><Points url={url} w={it.w} h={it.h} outline={it.outline} kind={t.kind} marks={marks ?? it.marks} onMove={setMarks} />{marks && <div className="flex gap-2"><Button tone="main" onClick={() => void keepMarks(marks)}>Save the points</Button><Button onClick={() => { setMarks(null); setWrong(''); }}>Put them back</Button></div>}{wrong && <Notice tone="bad">{wrong}</Notice>}</Section>}
+      {!it.made && t.kind !== 'shoe' && <Section title="Doesn’t look right?" note="A close-up of the fabric is enough to make it again on a ready shape. It keeps its name and its place in your outfits."><Button icon="camera" onClick={() => go(`/add?for=${it.id}`)}>Make it again from its fabric</Button></Section>}
+      {!it.made && <Section title="Kind of item"><TypePicker value={it.type} onPick={(v) => void kind(v)} /></Section>}
       <Button tone="danger" icon="bin" className="mt-8" onClick={() => setBin(true)}>Delete this item</Button>
       <ConfirmDialog open={bin} title={`Delete ${it.name}?`} message="It also leaves any saved outfits. This can't be undone." confirmLabel="Delete" variant="danger" onCancel={() => setBin(false)} onConfirm={() => { go('/wardrobe'); void removeItem(it.id); }} />
     </div>

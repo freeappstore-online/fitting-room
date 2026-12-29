@@ -6,6 +6,7 @@ import { Icon, IconButton, says } from './ui/bits';
 import { BodyScan } from './ui/BodyScan';
 import { FaceScan } from './ui/FaceScan';
 import { ItemScreen } from './ui/ItemScreen';
+import { Make } from './ui/Make';
 import { MeScreen } from './ui/Me';
 import { type Go, MirrorScreen, sharePicture } from './ui/MirrorScreen';
 import { Outfits } from './ui/Outfits';
@@ -24,6 +25,7 @@ const SETTINGS: SettingDefinition[] = [{ key: 'units', label: 'Sizes in', type: 
 
 function screen(path: string, go: Go): ReactNode {
   if (path.startsWith('/item/')) return <ItemScreen id={decodeURIComponent(path.slice(6))} go={go} />;
+  if (path.startsWith('/make/')) return <Make id={decodeURIComponent(path.slice(6))} go={go} />;
   switch (path) {
     case '/wardrobe': return <Wardrobe go={go} />;
     case '/outfits': return <Outfits go={go} />;
@@ -35,7 +37,7 @@ function screen(path: string, go: Go): ReactNode {
   }
 }
 /** Where the back button of an inner screen leads. */
-const parent = (path: string) => (path.startsWith('/me/') ? '/me' : path === '/add' || path.startsWith('/item/') ? '/wardrobe' : null);
+const parent = (path: string) => (path.startsWith('/me/') ? '/me' : path === '/add' || path.startsWith('/item/') ? '/wardrobe' : path.startsWith('/make/') ? `/item/${path.slice(6)}` : null);
 
 function Share() {
   const d = useData(), toast = useToast();
@@ -67,6 +69,7 @@ function About() {
       <p>Fitting Room dresses a 3D version of you in your own clothes. It is a free app on <a href="https://freeappstore.online" className="font-semibold text-accent underline">FreeAppStore</a>.</p>
       <p><strong>Your photos stay on this device.</strong> Your face, body and clothes are found and cut out by the app itself, on your phone. Nothing is uploaded.</p>
       <p><strong>Clothes from online.</strong> A picture you choose or paste stays here too. A link is opened straight from the shop, which sees that as any other visit. If you let an AI look for an item, only the link or the words you typed go to OpenAI, with your own key. Fitting Room is not connected to any shop, and it buys nothing.</p>
+      <p><strong>Clothes made from their fabric.</strong> A close-up gives the material; the shape is a ready-made one that you pick. Seams, buttons and collars are drawn on, so small details can differ from yours.</p>
       <p><strong>It shows the look, not a promise of fit.</strong> The front comes from your photo, the sides and most backs are worked out, and cloth is treated as slightly soft and not very stretchy. Room and tightness are only as good as the sizes you type in.</p>
       <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models; the one that takes clothes off a model’s photo is downloaded from Google the first time.</p>
     </div>

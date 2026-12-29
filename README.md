@@ -4,6 +4,7 @@ Try your own clothes on a 3D you. A free, account-less web app on [FreeAppStore]
 
 - **Me**: a 3D body from typed sizes or two photos, your face from one selfie, 12 hair styles.
 - **Scan**: photograph an item lying flat (or one shoe from the side). It is cut out on the device, the points where it meets the body are found and can be dragged, and its size is guessed or measured.
+- **Just the fabric**: one close-up of the material covers a ready-made garment. Shadows are evened out and the picture is made to repeat (`engine/fabric.ts`), the shape is drawn from the body's sizes (`engine/blank.ts`), and its size, direction and cut change live on `/make/<id>`.
 - **Online**: a saved, copied, dropped or shared picture, or a shop link. Clothes worn by a model are taken off the person and laid flat (`engine/worn.ts`, `engine/unfold.ts`). A shop's page is asked once from the browser (`app/shop.ts`); a refusal is shown and never worked around.
 - **AI search** (`app/finder.ts`): finds an item from words or a link with the person's own OpenAI key, through `fas.proxy`. Only the words or the link are sent. The app owner has to allow the address once: `fas proxy allow "https://api.openai.com/" --user-key --methods POST`.
 - **Mirror**: a cloth simulation puts the items on the 3D body: layers, tucked tops, three poses, share a picture.
