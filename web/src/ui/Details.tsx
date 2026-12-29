@@ -7,12 +7,12 @@ import { Choices, Measure, PhotoButton, useInches } from './bits';
 
 export interface Info { name: string; type: TypeId; size: Size; back: Back; toeLeft: boolean; heel?: number | undefined }
 const WHERE = (t: TypeId) => { const k = typeOf(t).kind; return k === 'trousers' || k === 'skirt' ? 'across the waistband, end to end' : 'straight across, armpit to armpit'; };
-export function Details({ info, set, onBack, backBusy, hasBack, sizes }: { sizes?: SizeRow[] | undefined; info: Info; set: (p: Partial<Info>) => void; onBack: (f: File) => void; backBusy: string; hasBack: boolean }) {
+export function Details({ info, set, onBack, backBusy, hasBack, sizes, made = false }: { made?: boolean; sizes?: SizeRow[] | undefined; info: Info; set: (p: Partial<Info>) => void; onBack: (f: File) => void; backBusy: string; hasBack: boolean }) {
   const t = typeOf(info.type), shoe = t.kind === 'shoe';
   return (
     <div className="space-y-5">
       <label className="block"><span className="text-sm font-semibold">Name</span><input value={info.name} maxLength={60} placeholder={t.label} onChange={(e) => set({ name: e.target.value })} className="mt-1 min-h-11 w-full rounded-xl border border-line-strong bg-paper px-3 outline-none focus:border-accent" /></label>
-      {shoe ? (
+      {made ? null : shoe ? (
         <>
           <div><p className="mb-1.5 text-sm font-semibold">Which way does the toe point in the photo?</p><Choices label="Toe direction" options={[{ id: 'left', label: 'Left' }, { id: 'right', label: 'Right' }]} value={info.toeLeft ? 'left' : 'right'} onPick={(v) => set({ toeLeft: v === 'left' })} /></div>
           <Measure label="Heel height" hint="Leave it empty and it is worked out from the photo." placeholder="From the photo" min={0} max={16} value={info.heel} onSet={(heel) => set({ heel })} />
@@ -38,7 +38,7 @@ export function Details({ info, set, onBack, backBusy, hasBack, sizes }: { sizes
     </div>
   );
 }
-export const TypePicker = ({ value, onPick }: { value: TypeId | undefined; onPick: (t: TypeId) => void }) => <Choices label="Kind of item" options={TYPES} value={value} onPick={onPick} />;
+export const TypePicker = ({ value, onPick, shoes = true }: { value: TypeId | undefined; onPick: (t: TypeId) => void; shoes?: boolean }) => <Choices label="Kind of item" options={shoes ? TYPES : TYPES.filter((t) => t.kind !== 'shoe')} value={value} onPick={onPick} />;
 /** The shop's size table, with the size nearest to the person marked. */
 function Sizes({ rows, info, set }: { rows: SizeRow[]; info: Info; set: (p: Partial<Info>) => void }) {
   const r = useMirror().reading, inch = useInches(), l = cleanSizes(rows), known = get().me.set, near = r && known ? nearSize(l, info.type, r) : null, k = inch ? 2.54 : 1, unit = inch ? 'in' : 'cm';
