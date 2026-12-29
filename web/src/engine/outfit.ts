@@ -1,6 +1,7 @@
 // Dresses the figure in a whole outfit, inner layers first, and hands back plain arrays to draw.
 import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
 import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
+import { buried } from './layers';
 import { normals as normalsOf, type V3 } from './math';
 import { type Field } from './sdf';
 import { type Fault, makePattern, type Kind, type Marks, Misfit, type P2, type Pattern } from './pattern';
@@ -114,11 +115,13 @@ export class Dresser {
       if (!got) { tick(n + 1, total); return; }
       const { p, w, X, N, inside } = got, hide = new Uint8Array(w.m.n);
       if (inside && rim) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
-      covered(Q, to!.N, D.nBody, X, N, p.edge, hidden, 4.4);
+      const mine = new Uint8Array(D.nBody);
+      covered(Q, to!.N, D.nBody, X, N, p.edge, mine, 4.4);
+      for (let i = 0; i < mine.length; i++) if (mine[i]) hidden[i] = 1;
       // Right up to the hem, so the basics can't poke through it: the skin below is painted as basics too.
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, -1, 3.4, 3);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
-      for (const d of done) covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4);
+      for (const d of done) { covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4); buried(d.X, d.hide, Q, mine); }
       done.push({ p, w, X, N, hide, id: it.shape.id });
       if (n < list.length - 1) { const l: Layer = { pos: X, nor: N, inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
       tick(n + 1, total);
