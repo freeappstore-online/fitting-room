@@ -1,12 +1,15 @@
-// Clothes made from a close-up of their fabric: the app's side of it. The shape comes ready-made, the photo only gives the material.
+// Clothes made from a close-up of their fabric, or from photos of their parts: the app's side of it. The shape comes ready-made, the photos give the material.
 import type { Front, Leg, Long, Neck, Shape, Sleeve } from '../engine/blank';
+import { type Quad, sound } from '../engine/parts';
+import type { P2 } from '../engine/pattern';
 import type { Pic } from '../engine/pixels';
 import type { Swatch } from '../engine/swatches';
-import { addItem, find, get, keepPicture, picture, putItOn, takeOff, uid } from './data';
+import { addItem, find, get, keepPicture, picture, putItOn, takeOff, uid, dropStuff } from './data';
 import { ask } from './engine';
 import { live, mirror, start } from './mirror';
 import { canvasFrom, canvasOf, jpeg, picOf, pixels } from './pics';
-import { flatWidth, type Item, type Made, type Size, type TypeId, typeOf } from './types';
+import { flatWidth, type Item, type Made, type MadeFabric, type MadeParts, type Size, type Stuff, type TypeId, typeOf } from './types';
+import { cutItem, findWearer } from './cutout';
 
 export const SWATCHES: { id: Swatch; label: string; name: string }[] = [
   { id: 'stripes', label: 'Stripes', name: 'Striped' }, { id: 'checks', label: 'Checks', name: 'Checked' }, { id: 'print', label: 'Flowers', name: 'Flowered' }, { id: 'denim', label: 'Denim', name: 'Denim' }, { id: 'tweed', label: 'Tweed', name: 'Tweed' },
@@ -44,9 +47,17 @@ export function fitShape(type: TypeId, s: Partial<Shape>): Shape {
 /** What a backup says about how an item was made, or nothing when that makes no sense. */
 export function cleanMade(v: unknown, type: TypeId): Made | undefined {
   const m = v as Partial<Made> | undefined, num = (x: unknown, a: number, b: number, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(Math.max(x, a), b) : d);
-  if (!m || typeof m !== 'object' || m.way !== 'fabric' || typeOf(type).kind === 'shoe') return undefined;
-  return { way: 'fabric', wide: num(m.wide, WIDE[0], WIDE[1], 20), span: num(m.span, 0.01, 1, 1), turn: num(m.turn, -90, 90, 0), light: num(m.light, 0.4, 1.8, 1), shape: fitShape(type, m.shape && typeof m.shape === 'object' ? m.shape : {}) };
+  if (!m || typeof m !== 'object' || typeOf(type).kind === 'shoe') return undefined;
+  const shape = fitShape(type, m.shape && typeof m.shape === 'object' ? m.shape : {}), light = num(m.light, 0.4, 1.8, 1);
+  if (m.way === 'parts') {
+    const quad = (q: unknown): P2[] | null => (Array.isArray(q) && q.length === 4 && q.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && x >= 0 && x <= 1)) && fits(q as P2[]) ? (q as P2[]) : null), part = quad(m.body), arm = m.sleeve && typeof m.sleeve === 'object' ? quad(m.sleeve.at) : null;
+    return part ? { way: 'parts', body: part, sleeve: arm ? { from: m.sleeve!.from === 'body' ? 'body' : 'own', at: arm } : null, rear: quad(m.rear), match: m.match !== false, light, shape } : undefined;
+  }
+  if (m.way !== 'fabric') return undefined;
+  return { way: 'fabric', wide: num(m.wide, WIDE[0], WIDE[1], 20), span: num(m.span, 0.01, 1, 1), turn: num(m.turn, -90, 90, 0), light, shape };
 }
+/** Can these four corners, 0..1 across and down, be the corners of a part? */
+export const fits = (q: P2[]) => sound(q.map(([x, y]): P2 => [x * 1000, y * 1000]));
 /** The real width that the square in the photo can stand for, in cm. */
 export const WIDE = [3, 90] as const;
 
@@ -56,11 +67,18 @@ function body() {
   return r ?? { height: me.height, chest: me.chest ?? 96, waist: me.waist ?? 82, hips: me.hips ?? 98, inseam: me.inseam ?? me.height * 0.455, shoulders: me.height * 0.232 };
 }
 type Spec = Pick<Item, 'type' | 'size'> & { made: Made };
-/** Sews it: the item's shape, and its pictures at most `side` pixels tall. */
-function sewn({ type, size, made }: Spec, tile: Pic, side: number) {
+type Photos = Partial<Record<Stuff, Pic>>;
+function sewing({ type, size, made }: Spec) {
   const t = typeOf(type), r = body(), loose = size.how === 'measured' ? 1 : ({ snug: 0, regular: 1, loose: 2 } as const)[size.ease];
   if (t.kind === 'shoe') throw new Error('Shoes need a photo of the whole shoe.');
-  return ask('make', { kind: t.kind, shape: made.shape, wide: size.how === 'measured' ? size.cm : flatWidth(t, size.ease, r), loose, sizes: { height: r.height, hips: r.hips, inseam: r.inseam, shoulders: r.shoulders }, outer: t.group === 'outer', tile, lay: { cm: made.wide * made.span, turn: made.turn, light: made.light }, side });
+  return { kind: t.kind, shape: made.shape, wide: size.how === 'measured' ? size.cm : flatWidth(t, size.ease, r), loose, sizes: { height: r.height, hips: r.hips, inseam: r.inseam, shoulders: r.shoulders }, outer: t.group === 'outer' };
+}
+/** Sews it: the item's shape, and its pictures at most `side` pixels tall. */
+function sewn(q: Spec, p: Photos, side: number) {
+  const { made: m } = q, o = sewing(q);
+  if (m.way === 'fabric') return ask('make', { ...o, tile: p.fabric!, lay: { cm: m.wide * m.span, turn: m.turn, light: m.light }, side });
+  const arm = m.sleeve && (m.sleeve.from === 'body' ? p.body : p.sleeve);
+  return ask('join', { ...o, body: { photo: p.body!, at: m.body as Quad }, sleeve: arm ? { photo: arm, at: m.sleeve!.at as Quad } : null, rear: m.rear && p.rear ? { photo: p.rear, at: m.rear as Quad } : null, match: m.match, light: m.light, side });
 }
 const FULL = 1400, QUICK = 640;
 /** The square of a photo as the fabric, at most 768 pixels wide. */
@@ -68,28 +86,73 @@ export function square(photo: HTMLCanvasElement, x: number, y: number, size: num
   const n = Math.min(768, Math.round(size)), c = canvasOf(n, n), g = c.getContext('2d'); if (!g) throw new Error('This browser could not open the picture.');
   g.imageSmoothingQuality = 'high'; g.drawImage(photo, x, y, size, size, 0, 0, n, n); return c;
 }
-const kept = new Map<string, Pic>();
-async function tileOf(id: string): Promise<Pic> {
-  const old = kept.get(id); if (old) return old;
-  const b = await picture(`${id}:fabric`); if (!b) throw new Error('The fabric photo is missing on this device. Take it again.');
-  const p = await picOf(b); kept.clear(); kept.set(id, p); return p;
+const needs = (m: Made): Stuff[] => (m.way === 'fabric' ? ['fabric'] : ['body', ...(m.sleeve?.from === 'own' ? ['sleeve' as const] : []), ...(m.rear ? ['rear' as const] : [])]);
+/** The photos of the item that was changed last, so that a slider doesn't open them each time. */
+let kept: { id: string; p: Photos } | null = null;
+async function photosOf(id: string, m: Made): Promise<Photos> {
+  if (kept?.id !== id) kept = { id, p: {} };
+  const { p } = kept;
+  for (const k of needs(m)) if (!p[k]) { const b = await picture(`${id}:${k}`); if (!b) throw new Error(k === 'fabric' ? 'The fabric photo is missing on this device. Take it again.' : 'A photo of this item is missing on this device. Take it again.'); p[k] = await picOf(b); }
+  return p;
 }
-/** A close-up that becomes a new item, or the new fabric of the item `id`. Gives the item's id. */
-export async function makeFrom(fabric: HTMLCanvasElement | Swatch, type: TypeId, wide: number, id?: string): Promise<string> {
-  await start();
-  const sample = typeof fabric === 'string', { tile, span } = await ask('fabric', { photo: sample ? await ask('swatch', { kind: fabric, n: 768 }) : pixels(fabric) });
-  const old = id ? find(id) : undefined, t = typeOf(type), same = old?.made && old.type === type ? old.made : undefined;
-  const made: Made = { way: 'fabric', wide, span, turn: 0, light: 1, shape: same?.shape ?? shapeOf(type) }, size: Size = old?.size ?? { how: 'fits', ease: 'regular' };
-  const s = await sewn({ type, size, made }, tile, FULL), key = old?.id ?? uid();
-  const n = get().items.filter((i) => i.type === type).length, word = sample ? SWATCHES.find((x) => x.id === fabric)?.name : undefined, plain = t.label.replace(/^[A-SU-Z]/, (c) => c.toLowerCase());
-  const it: Item = { ...(old ?? { name: word ? `${word} ${plain}` : n ? `${t.label} ${n + 1}` : t.label, added: Date.now(), worn: [], ...(sample ? { sample: true } : {}) }), id: key, type, w: s.w, h: s.h, outline: s.outline, marks: s.marks, size, back: 'photo', made, rev: (old?.rev ?? 0) + 1 };
+const small = (s: string) => s.replace(/^[A-SU-Z]/, (c) => c.toLowerCase());
+/** Makes a new item, or the item `old` again, keeps its photos and puts it on. Gives its id. */
+async function finish(old: Item | undefined, type: TypeId, made: Made, p: Photos, name: string, sample: boolean): Promise<string> {
+  const size: Size = old?.size ?? { how: 'fits', ease: 'regular' }, s = await sewn({ type, size, made }, p, FULL), key = old?.id ?? uid();
+  const it: Item = { ...(old ?? { name, added: Date.now(), worn: [], ...(sample ? { sample: true } : {}) }), id: key, type, w: s.w, h: s.h, outline: s.outline, marks: s.marks, size, back: 'photo', made, rev: (old?.rev ?? 0) + 1 };
   delete it.toeLeft; delete it.heel;
-  await keepPicture(`${key}:fabric`, await jpeg(canvasFrom(tile), 0.92)); kept.clear(); kept.set(key, tile);
+  for (const k of needs(made)) await keepPicture(`${key}:${k}`, await jpeg(canvasFrom(p[k]!), 0.92));
+  kept = { id: key, p };
   if (old) await ask('forget', { id: key });
   await addItem(it, await jpeg(canvasFrom(s.front)), await jpeg(canvasFrom(s.back)));
+  if (old) await dropStuff(key, needs(made));
   if (old && old.type !== type && get().wears.some((w) => w.id === key)) takeOff(key);
   putItOn(it);
   return key;
+}
+const fresh = (type: TypeId) => { const n = get().items.filter((i) => i.type === type).length, { label } = typeOf(type); return n ? `${label} ${n + 1}` : label; };
+/** A close-up that becomes a new item, or the new fabric of the item `id`. Gives the item's id. */
+export async function makeFrom(fabric: HTMLCanvasElement | Swatch, type: TypeId, wide: number, id?: string, like?: { name: string; shape: Partial<Shape> }): Promise<string> {
+  await start();
+  const sample = typeof fabric === 'string', { tile, span } = await ask('fabric', { photo: sample ? await ask('swatch', { kind: fabric, n: 768 }) : pixels(fabric) });
+  const old = id ? find(id) : undefined, same = old?.made && old.type === type ? old.made : undefined;
+  const made: MadeFabric = { way: 'fabric', wide, span, turn: 0, light: 1, shape: same?.shape ?? (like ? fitShape(type, like.shape) : shapeOf(type)) };
+  const word = sample ? SWATCHES.find((x) => x.id === fabric)?.name : undefined;
+  return finish(old, type, made, { fabric: tile }, like?.name || (word ? `${word} ${small(typeOf(type).label)}` : fresh(type)), sample);
+}
+/** A photo of a part, with its four corners 0..1 across and down. */
+export interface Shot { photo: HTMLCanvasElement; at: P2[] }
+export interface Shots { body: Shot; sleeve: ({ from: 'own' } & Shot) | { from: 'body'; at: P2[] } | null; rear: Shot | null }
+/** Photos of the parts that become a new item, or the item `id` again. Gives the item's id. */
+export async function makeParts({ body: front, sleeve, rear }: Shots, type: TypeId, id?: string, practice = false): Promise<string> {
+  await start();
+  const old = id ? find(id) : undefined, o = optionsOf(type), same = old?.made?.way === 'parts' && old.type === type ? old.made : undefined, arm = o?.sleeve ? sleeve : null;
+  const p: Photos = { body: pixels(front.photo), ...(arm?.from === 'own' ? { sleeve: pixels(arm.photo) } : {}), ...(rear ? { rear: pixels(rear.photo) } : {}) };
+  const made: MadeParts = { way: 'parts', body: front.at, sleeve: arm && { from: arm.from, at: arm.at }, rear: rear?.at ?? null, match: same?.match ?? true, light: same?.light ?? 1, shape: same?.shape ?? fitShape(type, { front: 'closed', ribs: false }) };
+  // The length and the sleeves come from how long the parts are for their width. After that they are for the person to change.
+  if (!same && o) {
+    const full = (at: P2[], c: Pic) => at.map(([x, y]): P2 => [x * c.width, y * c.height]);
+    made.shape = await ask('likely', { ...sewing({ type, size: old?.size ?? { how: 'fits', ease: 'regular' }, made }), offer: { long: o.long.map((x) => x.id), sleeve: o.sleeve?.map((x) => x.id) }, body: full(front.at, p.body!), sleeve: arm ? full(arm.at, arm.from === 'own' ? p.sleeve! : p.body!) : null });
+  }
+  return finish(old, type, made, p, practice ? `Practice ${small(typeOf(type).label)}` : fresh(type), practice);
+}
+/** Likely corners for a photo of a part, for the person to put right. */
+export async function guessCorners(photo: HTMLCanvasElement, type: TypeId, part: 'body' | 'sleeve' | 'rear'): Promise<{ body: P2[] | null; sleeve: P2[] | null }> {
+  const { kind } = typeOf(type), none = { body: null, sleeve: null }; if (kind === 'shoe') return none;
+  try {
+    if (part === 'body') { const f = await findWearer(photo).catch(() => null), s = f && await ask('seatsWorn', { photo: pixels(photo), ...f, kind }); if (s) return s; }
+    return (await ask('seats', { mask: await cutItem(photo), kind: part === 'sleeve' ? 'sleeve' : kind })) ?? none;
+  } catch (e) { console.warn(e); return none; }
+}
+/** Where the corners start when nothing better is known. */
+export function usualCorners(type: TypeId, part: 'body' | 'sleeve' | 'rear'): P2[] {
+  if (part === 'sleeve') return [[0.7, 0.14], [0.3, 0.24], [0.38, 0.86], [0.62, 0.86]];
+  const g = typeOf(type).kind; return g === 'trousers' ? [[0.32, 0.12], [0.68, 0.12], [0.74, 0.9], [0.26, 0.9]] : g === 'skirt' ? [[0.34, 0.15], [0.66, 0.15], [0.78, 0.85], [0.22, 0.85]] : [[0.26, 0.16], [0.74, 0.16], [0.76, 0.86], [0.24, 0.86]];
+}
+/** The sleeve on the right of the picture, next to a body with these corners. */
+export function besideBody(b: P2[]): P2[] {
+  const [l, r, , end] = b as Quad, w = r[0] - l[0], h = end[1] - l[1], in1 = (v: number) => Math.min(Math.max(v, 0), 1);
+  return [[r[0], r[1]], [in1(r[0] - w * 0.02), in1(r[1] + h * 0.3)], [in1(r[0] + w * 0.08), in1(r[1] + h * 0.85)], [in1(r[0] + w * 0.3), in1(r[1] + h * 0.85)]].map(([x, y]) => [x!, y!]);
 }
 /** Something worn over the item hides it, so that comes off while the fabric is being set. Gives its name. */
 export function uncover(type: TypeId): string | null {
@@ -103,7 +166,7 @@ type Want = Spec & { id: string };
 let want: Want | null = null, soon: Want | null = null, busy: Promise<void> | null = null, clock: ReturnType<typeof setTimeout> | undefined;
 const keyOf = (o: unknown) => JSON.stringify(o);
 async function save(q: Want) {
-  const tile = await tileOf(q.id), s = await sewn(q, tile, FULL), front = await jpeg(canvasFrom(s.front)), back = await jpeg(canvasFrom(s.back)), it = find(q.id);
+  const s = await sewn(q, await photosOf(q.id, q.made), FULL), front = await jpeg(canvasFrom(s.front)), back = await jpeg(canvasFrom(s.back)), it = find(q.id);
   if (!it) return;
   // Another look of the same shape needs new pictures only, so nothing has to be put on again.
   const shape = keyOf([it.outline, it.marks, it.w, it.h, it.size, it.type]) !== keyOf([s.outline, s.marks, s.w, s.h, q.size, q.type]);
@@ -114,7 +177,7 @@ async function save(q: Want) {
 }
 async function work() {
   while (soon || want) {
-    if (soon) { const q = soon; soon = null; const it = find(q.id); if (it) { const s = await sewn(q, await tileOf(q.id), QUICK); live(it, s); } continue; }
+    if (soon) { const q = soon; soon = null; const it = find(q.id); if (it) { const s = await sewn(q, await photosOf(q.id, q.made), QUICK); live(it, s); } continue; }
     const q = want!; want = null; await save(q);
   }
 }

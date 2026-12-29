@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { deleteRecord, getRecord, type LocalStore, openStore, putRecord } from '@freeappstore/sdk/persist';
 import { blobOf } from './pics';
-import { type Item, type Me, type Outfit, putOn, START, today, type Wear } from './types';
+import { type Item, type Me, type Outfit, putOn, START, STUFF, type Stuff, today, type Wear } from './types';
 
 export interface State { ready: boolean; trouble: string | null; me: Me; items: Item[]; outfits: Outfit[]; wears: Wear[]; pose: string }
 let state: State = { ready: false, trouble: null, me: START, items: [], outfits: [], wears: [], pose: 'stand' };
@@ -85,13 +85,16 @@ export async function addItem(it: Item, front: Uint8Array, back?: Uint8Array) {
 }
 /** Changes an item. A new name changes nothing in the mirror, so it doesn't count as a new version. */
 export const editItem = (id: string, p: Partial<Item>) => keepItems(state.items.map((i) => (i.id === id ? { ...i, ...p, rev: Object.keys(p).every((k) => k === 'name') ? i.rev : i.rev + 1 } : i)));
+const picturesOf = (id: string) => ['front', 'back', ...STUFF].map((k) => `${id}:${k}`);
+/** Lets go of the photos that a made item no longer uses. */
+export const dropStuff = async (id: string, used: readonly Stuff[]) => { for (const k of STUFF) if (!used.includes(k) && await picture(`${id}:${k}`)) await forgetPicture(`${id}:${k}`); };
 export async function removeItem(id: string) {
   wear(state.wears.filter((w) => w.id !== id));
   await keepItems(state.items.filter((i) => i.id !== id));
   const outfits = state.outfits.map((o) => ({ ...o, wears: o.wears.filter((w) => w.id !== id) })).filter((o) => o.wears.length);
   for (const o of state.outfits) if (!outfits.some((q) => q.id === o.id)) await forgetPicture(`outfit:${o.id}`);
   set({ outfits }); await save('outfits', outfits);
-  await forgetPicture(`${id}:front`); await forgetPicture(`${id}:back`); await forgetPicture(`${id}:fabric`);
+  for (const k of picturesOf(id)) await forgetPicture(k);
 }
 export function wear(wears: Wear[], pose = state.pose) { set({ wears, pose }); void save('wearing', { wears, pose }); }
 let latest: string | undefined;
@@ -120,7 +123,7 @@ export interface Backup { me: Me; items: Item[]; outfits: Outfit[]; pictures: Re
 const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
 const un64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export async function backup(): Promise<Backup> {
-  const { me, items, outfits } = state, keys = [...items.flatMap((i) => [`${i.id}:front`, `${i.id}:back`, `${i.id}:fabric`]), ...outfits.map((o) => `outfit:${o.id}`), 'face'], pictures: Record<string, string> = {};
+  const { me, items, outfits } = state, keys = [...items.flatMap((i) => picturesOf(i.id)), ...outfits.map((o) => `outfit:${o.id}`), 'face'], pictures: Record<string, string> = {};
   for (const k of keys) { const b = await picture(k); if (b) pictures[k] = b64(b); }
   return { me, items, outfits, pictures };
 }
@@ -134,7 +137,7 @@ export const isBackup = (v: unknown): v is Backup => {
 export async function restore(b: Backup, person: boolean) {
   let ok = true;
   // Only pictures that belong to something in the backup.
-  const own = new Set([...b.items.flatMap((i) => [`${i.id}:front`, `${i.id}:back`, `${i.id}:fabric`]), ...b.outfits.map((o) => `outfit:${o.id}`), ...(person ? ['face'] : [])]);
+  const own = new Set([...b.items.flatMap((i) => picturesOf(i.id)), ...b.outfits.map((o) => `outfit:${o.id}`), ...(person ? ['face'] : [])]);
   for (const [k, v] of Object.entries(b.pictures)) if (own.has(k)) ok = await keepPicture(k, un64(v)) && ok;
   const bump = b.items.map((i) => ({ ...i, rev: (find(i.id)?.rev ?? i.rev) + 1 })), ids = new Set(b.items.map((i) => i.id)), looks = new Set(b.outfits.map((o) => o.id));
   ok = await keepItems([...bump, ...state.items.filter((i) => !ids.has(i.id))]) && ok;

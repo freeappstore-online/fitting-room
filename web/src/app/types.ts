@@ -37,7 +37,13 @@ export interface SizeRow { size: string; chest?: [number, number]; waist?: [numb
 /** Where an item found online came from. */
 export interface From { link?: string | undefined; shop?: string | undefined }
 /** How an item was made from a close-up: the square of the photo is `wide` cm on the real fabric, and one repeat covers `span` of it. */
-export interface Made { way: 'fabric'; wide: number; span: number; turn: number; light: number; shape: Shape }
+export interface MadeFabric { way: 'fabric'; wide: number; span: number; turn: number; light: number; shape: Shape }
+/** Or from photos of its parts, with four corners each, 0..1 across and down. A sleeve is in its own photo or in the one of the body; without one it gets the body's fabric. */
+export interface MadeParts { way: 'parts'; body: P2[]; sleeve: { from: 'own' | 'body'; at: P2[] } | null; rear: P2[] | null; match: boolean; light: number; shape: Shape }
+export type Made = MadeFabric | MadeParts;
+/** The photos a made item keeps beside its front and back. */
+export const STUFF = ['fabric', 'body', 'sleeve', 'rear'] as const;
+export type Stuff = (typeof STUFF)[number];
 export interface Item {
   id: string; name: string; type: TypeId; w: number; h: number; outline: P2[]; marks: Marks; size: Size; back: Back;
   toeLeft?: boolean; heel?: number;
