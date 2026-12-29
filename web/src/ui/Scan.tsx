@@ -16,12 +16,21 @@ import { pwa } from '../fas-capabilities/pwa';
 import { Button, Choices, Notice, PhotoButton, says } from './bits';
 import { Cutter, type Shape } from './Cutter';
 import { Details, type Info, TypePicker } from './Details';
+import { Fabric } from './Fabric';
 import type { Go } from './MirrorScreen';
 import { Online, type Web } from './Online';
 import { Points } from './Points';
 
 type Cut = { front: Pic; outline: P2[]; marks: Marks; back: 'plain' | 'same'; toeLeft: boolean };
 const STEPS = ['Outline', 'Points', 'Details'];
+type Way = 'fabric' | 'whole' | 'online';
+const WAYS: { id: Way; label: string; note: string }[] = [
+  { id: 'fabric', label: 'Just the fabric', note: 'Take a close-up of the material and pick a shape. Nothing to lay flat or cut out.' },
+  { id: 'whole', label: 'The whole item', note: 'Lay it flat and photograph all of it. Best for logos, prints in one place, and shoes.' },
+  { id: 'online', label: 'Online', note: 'Use a shop’s link or a picture you saved.' },
+];
+/** The way used last, for adding several things in a row. */
+let lastWay: Way = 'fabric';
 /** The step before the outline, for pictures from online: what the item is and how the picture shows it. */
 const LOOK = -1;
 const HOW: { id: Shown; label: string }[] = [{ id: 'flat', label: 'Lying flat' }, { id: 'standing', label: 'On its own, but not flat' }, { id: 'worn', label: 'Worn by a person' }];
@@ -30,7 +39,7 @@ function Shot({ photo }: { photo: HTMLCanvasElement }) {
   return <img src={url} alt="The picture you picked" className="mx-auto max-h-[40svh] rounded-2xl" />;
 }
 export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
-  const [online, setOnline] = useState(() => new URLSearchParams(window.location.search).has('online')), [web, setWeb] = useState<Web | null>(null), [shown, setShown] = useState<Shown>(), [wearer, setWearer] = useState<Wearer | null>(), [doubt, setDoubt] = useState(''), newest = useRef(0);
+  const [way, setWayNow] = useState<Way>(() => { const q = new URLSearchParams(window.location.search); return q.has('online') ? 'online' : q.has('for') ? 'fabric' : lastWay; }), [again] = useState(() => new URLSearchParams(window.location.search).get('for')), online = way === 'online', setWay = (v: Way) => { lastWay = v; setWayNow(v); }, [web, setWeb] = useState<Web | null>(null), [shown, setShown] = useState<Shown>(), [wearer, setWearer] = useState<Wearer | null>(), [doubt, setDoubt] = useState(''), newest = useRef(0);
   const toast = useToast(), [type, setType] = useState<TypeId>(), [queue, setQueue] = useState<File[]>([]), [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [shape, setShape] = useState<Shape | null>(null), [cut, setCut] = useState<Cut | null>(null);
   const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false), [turns, setTurns] = useState(0);
   const url = useMemo(() => cut && canvasFrom(cut.front).toDataURL('image/jpeg', 0.9), [cut]);
@@ -129,7 +138,8 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
     setBusy('');
   };
   const t = type && typeOf(type), left = queue.length;
-  const where = <div className="mt-1"><Choices label="Where the item is" value={online ? 'online' : 'here'} onPick={(v) => { setOnline(v === 'online'); setBad(''); }} options={[{ id: 'here', label: 'In front of me' }, { id: 'online', label: 'Online' }]} /></div>;
+  const where = <div className="mt-1"><Choices label="How to add it" value={way} onPick={(v) => { setWay(v); setBad(''); }} options={WAYS} /><p className="mt-2 text-sm text-muted">{WAYS.find((w) => w.id === way)!.note}</p></div>;
+  if (!photo && way === 'fabric') return <Fabric go={go} again={again ?? undefined} where={where} />;
   if (!photo && online) return <div><PageHeader title="Add clothes" />{where}<Online app={app} onPicture={fromWeb} /></div>;
   if (photo && step === LOOK) return (
     <div>
