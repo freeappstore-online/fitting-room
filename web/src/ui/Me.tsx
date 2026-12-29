@@ -7,6 +7,7 @@ import { HAIR_STYLES, type HairStyle } from '../app/hairstyles';
 import { Button, Choices, Measure, Notice, says, Section, Swatches, useInches } from './bits';
 import type { Go } from './MirrorScreen';
 import { StageView } from './StageView';
+import { cleanMade } from '../app/make';
 
 const HAIR: Record<HairStyle, string> = { none: 'No hair', buzz: 'Buzz cut', short: 'Short', swept: 'Swept back', side: 'Side parting', curls: 'Curls', afro: 'Afro', bob: 'Bob', long: 'Long', waves: 'Long waves', ponytail: 'Ponytail', bun: 'Bun' };
 const SKIN_NAMES = ['Very light', 'Light', 'Light tan', 'Tan', 'Brown', 'Dark brown', 'Deep brown', 'Very deep brown'], HAIR_NAMES = ['Black', 'Dark brown', 'Brown', 'Light brown', 'Dark blonde', 'Blonde', 'Red', 'Grey', 'White', 'Purple', 'Pink', 'Blue'], EYE_NAMES = ['Dark brown', 'Brown', 'Hazel', 'Green', 'Blue', 'Grey'];
@@ -37,7 +38,7 @@ export function MeScreen({ go }: { go: Go }) {
     try {
       let v: unknown; try { v = JSON.parse(await f.text()); } catch { v = null; }
       if (!isBackup(v)) throw new Error('That file is not a Fitting Room backup.');
-      toast.show(await restore(v, true) ? `Brought back ${v.items.length} ${v.items.length === 1 ? 'item' : 'items'}` : 'Some of the backup could not be saved');
+      toast.show(await restore({ ...v, items: v.items.map(({ made, ...i }) => { const m = cleanMade(made, i.type); return m ? { ...i, made: m } : i; }) }, true) ? `Brought back ${v.items.length} ${v.items.length === 1 ? 'item' : 'items'}` : 'Some of the backup could not be saved');
     } catch (e) { setBad(says(e)); }
     setBusy('');
   };
