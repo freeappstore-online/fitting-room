@@ -3,7 +3,7 @@ import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './bod
 import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
 import { normals as normalsOf, type V3 } from './math';
 import { type Field } from './sdf';
-import { makePattern, type Kind, type Marks, type P2, type Pattern } from './pattern';
+import { type Fault, makePattern, type Kind, type Marks, Misfit, type P2, type Pattern } from './pattern';
 import { makeShoe, type Shoe } from './shoes';
 
 export interface GarmentShape { id: string; kind: Kind; outline: P2[]; marks: Marks; w: number; h: number; cmPerPx: number }
@@ -11,7 +11,9 @@ export interface ShoeShape { id: string; outline: P2[]; w: number; h: number; to
 export interface Wearing { shape: GarmentShape; tucked?: boolean; outer?: boolean }
 export interface Drawn { id: string; pos: Float32Array; nor: Float32Array; uv: Float32Array; tri: Uint16Array; back: Uint8Array; hide: Float32Array; report: Fitting[]; stretch: number }
 export interface DrawnShoe { id: string; pos: Float32Array; nor: Float32Array; uv: Float32Array; tri: Uint16Array; sole: Float32Array }
-export interface Look { Q: Float32Array; eyes: [V3, V3]; head: Float64Array; hidden: Uint8Array; hiddenBasics: Uint8Array; clothes: Drawn[]; shoes?: DrawnShoe; covers: boolean; tall: number }
+/** Something that could not go on, and why. */
+export interface Left { id: string; why: Fault | 'other' }
+export interface Look { left: Left[]; Q: Float32Array; eyes: [V3, V3]; head: Float64Array; hidden: Uint8Array; hiddenBasics: Uint8Array; clothes: Drawn[]; shoes?: DrawnShoe; covers: boolean; tall: number }
 
 const rank = (w: Wearing) => (w.outer ? 4 : w.shape.kind === 'trousers' || w.shape.kind === 'skirt' ? 2 : w.tucked ? 1 : 3);
 
@@ -71,7 +73,10 @@ export class Dresser {
   private shoe(s: ShoeShape) { const k = `${s.id}|${s.length}|${s.heel}|${s.toeLeft}`; let p = this.shoeMade.get(k); if (!p) { p = makeShoe(s.outline, s.w, s.h, s); this.shoeMade.set(k, p); } return p; }
 
   dress(clothes: Wearing[], shoes: ShoeShape | undefined, poseName = 'stand', tick: (done: number, of: number) => void = () => undefined): Look {
-    const { D, tape } = this, base: Pose = POSES[poseName] ?? POSES.stand!, made = shoes && this.shoe(shoes);
+    const { D, tape } = this, base: Pose = POSES[poseName] ?? POSES.stand!, left: Left[] = [];
+    // One item that can't be worn must not keep the others off.
+    const spare = <T>(id: string, make: () => T): T | undefined => { try { return make(); } catch (e) { left.push({ id, why: e instanceof Misfit ? e.fault : 'other' }); if (!(e instanceof Misfit)) console.warn(e); return undefined; } };
+    const made = shoes && spare(shoes.id, () => this.shoe(shoes));
     const foot = this.footLength(), drop = made ? Math.max(made.heel - made.fore - 0.8, 0) : 0;
     const pose: Pose = { ...base, heel: made ? (Math.asin(Math.min(drop / (foot * 0.72), 0.85)) * 180) / Math.PI : 0 };
     const lift = made ? made.fore : 0, pk = JSON.stringify([pose, lift]);
@@ -96,13 +101,19 @@ export class Dresser {
     const tights = Q.slice(D.nBody * 3, (D.nBody + D.nTights) * 3), tightsN = normalsOf(tights, D.ttri);
     const done: { p: Pattern; w: Worn; X: Float32Array; N: Float32Array; hide: Uint8Array; id: string }[] = [];
     list.forEach((it, n) => {
-      const p = this.pattern(it.shape), k = this.key(it.shape);
-      let w = this.worn.get(k);
-      if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
-      // A hem too narrow to go over a high shoe is worn inside it: only the leg holds it, and what the shoe covers isn't drawn.
-      const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12;
-      const { X, N } = settle(p, w, inside ? to! : here, 60), hide = new Uint8Array(w.m.n);
-      if (inside) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
+      const got = spare(it.shape.id, () => {
+        const p = this.pattern(it.shape), k = this.key(it.shape);
+        let w = this.worn.get(k);
+        if (!w) { w = putOn(this.who, p); this.worn.set(k, w); }
+        tick(n + 0.5, total);
+        // A hem too narrow to go over a high shoe is worn inside it: only the leg holds it, and what the shoe covers isn't drawn.
+        const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12, s = settle(p, w, inside ? to! : here, 60);
+        for (const q of s.X) if (!Number.isFinite(q)) { this.worn.delete(k); throw new Error('The cloth came apart.'); }
+        return { p, w, inside, ...s };
+      });
+      if (!got) { tick(n + 1, total); return; }
+      const { p, w, X, N, inside } = got, hide = new Uint8Array(w.m.n);
+      if (inside && rim) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
       covered(Q, to!.N, D.nBody, X, N, p.edge, hidden, 4.4);
       // Right up to the hem, so the basics can't poke through it: the skin below is painted as basics too.
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, -1, 3.4, 3);
@@ -114,8 +125,8 @@ export class Dresser {
     });
     const J = D.nBody + D.nTights + 2 * D.bones.length;
     return {
-      Q, eyes: [tape.at(Q, J), tape.at(Q, J + 1)], head: to.M[D.bones.indexOf('head')]!, hidden, hiddenBasics, shoes: drawnShoe,
-      covers: clothes.some((c) => c.shape.kind !== 'trousers' && c.shape.kind !== 'skirt'), tall: lift + drop,
+      left, Q, eyes: [tape.at(Q, J), tape.at(Q, J + 1)], head: to.M[D.bones.indexOf('head')]!, hidden, hiddenBasics, shoes: drawnShoe,
+      covers: clothes.some((c) => done.some((d) => d.id === c.shape.id) && c.shape.kind !== 'trousers' && c.shape.kind !== 'skirt'), tall: lift + drop,
       clothes: done.map(({ p, w, X, N, hide, id }) => {
         const n = p.draw.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), h = new Float32Array(n);
         for (let i = 0; i < n; i++) { const s = p.draw[i]!; for (let c = 0; c < 3; c++) { pos[i * 3 + c] = X[s * 3 + c]!; nor[i * 3 + c] = N[s * 3 + c]!; } h[i] = hide[s]!; }

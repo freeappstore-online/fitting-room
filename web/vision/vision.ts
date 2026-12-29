@@ -29,6 +29,8 @@ const getPoses = () => once(() => poses, (p) => { poses = p; }, async () => { if
 const getParts = () => once(() => parts, (p) => { parts = p; }, () => ImageSegmenter.createFromOptions(files(), { baseOptions: { modelAssetPath: PARTS, delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }));
 
 export const warmCutter = () => getCutter().then(() => undefined);
+/** Frees the memory of the cutting tool; the next cut loads it again. */
+export const dropCutter = () => { const c = cutter; cutter = undefined; return c?.then((x) => x.close(), () => undefined); };
 export interface Mask { data: Float32Array; w: number; h: number }
 /** The thing under a point of the picture (0..1 across and down). */
 export async function cutAt(img: HTMLCanvasElement, x: number, y: number): Promise<Mask> {

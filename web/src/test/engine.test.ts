@@ -31,3 +31,28 @@ it('cuts out a T-shirt and dresses the body in it', async () => {
   const waist = L.clothes[0]!.report.find((r) => r.part === 'Waist')!; expect(Math.abs(waist.garment - 110)).toBeLessThan(5);
 }, 60000);
 it('says no to an empty outline', async () => { expect(await ask('cut', { photo: { data: new Uint8ClampedArray(40000), width: 100, height: 100 }, mask: new Float32Array(10000), kind: 'top' })).toBeNull(); });
+/** A plain long-sleeved jacket on a picture, turned `q` quarter turns. */
+function jacket(q: number) {
+  const W = 420, H = 420, mask = new Float32Array(W * H), data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let u = x, v = y; for (let i = 0; i < q; i++) [u, v] = [v, W - 1 - u];
+    const s = Math.abs(u - 210), on = (s < 78 && v > 50 && v < 370 && !(s < 26 && v < 62)) || (s >= 70 && s < 120 + v * 0.18 && s > 46 + v * 0.2 && v > 52 + (s - 78) * 0.9 && v < 345);
+    if (on) mask[y * W + x] = 1; data.set(on ? [40, 44, 52, 255] : [225, 220, 210, 255], (y * W + x) * 4);
+  }
+  return { photo: { data, width: W, height: H }, mask };
+}
+it('never sews a jacket into a scrap of cloth, whichever way up its photo was', async () => {
+  await ask('person', { gender: 1, muscle: 0.5, hair: 'short', want: { height: 178 } });
+  for (const q of [0, 1, 2, 3]) {
+    const c = (await ask('cut', { ...jacket(q), kind: 'top' }))!, a = { kind: 'top' as const, outline: c.outline, marks: c.marks, w: c.front.width, h: c.front.height, cmPerPx: 0.32 };
+    const L = await ask('dress', { pose: 'stand', clothes: [{ shape: { id: `j${q}`, ...a }, outer: true }] }), no = await ask('sews', a);
+    if (no) expect(L.left).toEqual([{ id: `j${q}`, why: no }]);
+    else { expect(L.left).toEqual([]); expect(L.clothes[0]!.tri.length / 3, `turned ${q}`).toBeGreaterThan(1500); expect(L.clothes[0]!.pos.every(Number.isFinite)).toBe(true); }
+    if (!q) expect(no).toBeNull();
+  }
+}, 90000);
+it('leaves off what cannot be worn and still puts on the rest', async () => {
+  const c = (await ask('cut', { ...jacket(0), kind: 'top' }))!, shape = { kind: 'top' as const, outline: c.outline, marks: c.marks, w: c.front.width, h: c.front.height, cmPerPx: 0.32 };
+  const L = await ask('dress', { pose: 'stand', clothes: [{ shape: { id: 'huge', ...shape, cmPerPx: 9 }, outer: true }, { shape: { id: 'good', ...shape } }] });
+  expect(L.clothes.map((x) => x.id)).toEqual(['good']); expect(L.left).toEqual([{ id: 'huge', why: 'size' }]);
+}, 60000);

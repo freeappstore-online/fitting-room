@@ -8,7 +8,7 @@ import { prepareFace } from './facephoto';
 import { growHair, type HairStyle } from './hair';
 import type { V3 } from './math';
 import { Dresser, type ShoeShape, type Wearing } from './outfit';
-import { guessMarks, type Kind, type P2, tidy, trace } from './pattern';
+import { type Fault, guessMarks, type Kind, makePattern, type Marks, Misfit, type P2, tidy, trace } from './pattern';
 import { crop, fill, type Pic, pic } from './pixels';
 import { guessToeLeft } from './shoes';
 import { unfold } from './unfold';
@@ -75,6 +75,10 @@ const jobs = {
   colour({ photo, x, y }: { photo: Pic; x: number; y: number }) { return colourCut(photo, x, y); },
   /** The item in a shop picture with an even backdrop, or null when it isn't one. */
   studio({ photo }: { photo: Pic }) { return studioCut(photo, 0.5, 0.5); },
+  /** Can a garment with these points be sewn at all? Gives what is wrong, or null. */
+  sews({ kind, outline, marks, w, h, cmPerPx }: { kind: Kind; outline: P2[]; marks: Marks; w: number; h: number; cmPerPx: number }): Fault | null {
+    try { makePattern(kind, outline, marks, w, h, cmPerPx); return null; } catch (e) { return e instanceof Misfit ? e.fault : 'points'; }
+  },
   marks({ kind, outline }: { kind: Kind; outline: P2[] }) { return guessMarks(kind, outline); },
   /** A likely back for an item that was only photographed from the front. */
   plain({ front, outline, kind }: { front: Pic; outline: P2[]; kind: Kind }) { return plainBack(front, fill(outline, front.width, front.height), kind === 'trousers'); },

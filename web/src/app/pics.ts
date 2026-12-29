@@ -27,5 +27,7 @@ export function canvasFrom(p: Pic): HTMLCanvasElement { const c = canvasOf(p.wid
 export const jpeg = (c: HTMLCanvasElement, q = 0.9): Promise<Uint8Array> => new Promise((ok, no) => c.toBlob((b) => { if (b) b.arrayBuffer().then((a) => ok(new Uint8Array(a)), no); else no(new Error('The picture could not be saved.')); }, 'image/jpeg', q));
 export const blobOf = (u: Uint8Array) => new Blob([u.slice().buffer as ArrayBuffer], { type: 'image/jpeg' });
 export const picOf = async (u: Uint8Array): Promise<Pic> => pixels(await openPhoto(blobOf(u), 4096));
+/** The same picture a quarter turn to the right. */
+export function turned(c: HTMLCanvasElement): HTMLCanvasElement { const o = canvasOf(c.height, c.width), g = ctx(o); g.translate(o.width, 0); g.rotate(Math.PI / 2); g.drawImage(c, 0, 0); return o; }
 /** The same picture `k` times as wide: clothes standing in their own shape are rounder than clothes lying flat. */
 export function widen(c: HTMLCanvasElement, k: number): HTMLCanvasElement { const o = canvasOf(Math.round(c.width * k), c.height), g = ctx(o); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, o.width, o.height); return o; }
