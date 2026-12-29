@@ -14,9 +14,9 @@ export interface Shape { sleeve?: Sleeve; long: Long; neck?: Neck; front?: Front
 export interface Sizes { height: number; hips: number; inseam: number; shoulders: number }
 export interface Blank { outline: P2[]; marks: Marks; w: number; h: number; cm: number; paint: Paint }
 /** Where things are, in cm from the middle of the neck or waist. */
-interface Paint { kind: Kind; shape: Shape; outer: boolean; x0: number; y0: number; lines: Line[]; ribs: P2[][]; dark: P2[][]; dots: P2[]; pit?: [P2, P2]; shoulder?: [P2, P2]; axis?: [P2, P2]; legs?: { y: number; end: number; from: number; to: number } }
+export interface Paint { kind: Kind; shape: Shape; outer: boolean; x0: number; y0: number; lines: Line[]; ribs: P2[][]; dark: P2[][]; dots: P2[]; pit?: [P2, P2]; shoulder?: [P2, P2]; axis?: [P2, P2]; legs?: { y: number; end: number; from: number; to: number } }
 /** `side` 0 shows on both sides, 1 on the front only and 2 on the back only. */
-interface Line { at: P2[]; w: number; dark: number; side: 0 | 1 | 2; stitch?: boolean; metal?: boolean }
+export interface Line { at: P2[]; w: number; dark: number; side: 0 | 1 | 2; stitch?: boolean; metal?: boolean }
 
 const mix = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 const bend = (a: P2, m: P2, b: P2, n = 14): P2[] => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return mix(mix(a, m, t), mix(m, b, t), t); });
@@ -114,6 +114,17 @@ export function makeBlank(kind: Kind, s: Shape, wide: number, loose: 0 | 1 | 2, 
   return { outline: close.map(px), marks: Object.fromEntries(Object.entries(m).map(([a, q]) => [a, px(q)])), w: Math.round((2 * x1 + 4) / cm), h: Math.round((y1 - y0 + 4) / cm), cm, paint: { ...p, x0: X0, y0: Y0 } };
 }
 
+/** Where a point of the shape lies on its piece of cloth, in cm: the body with straight legs, or a sleeve lying down along the body. */
+export function place(p: Paint, x: number, y: number): { u: number; v: number; arm: boolean } {
+  const S = p.shoulder, ax = p.axis, L = p.legs;
+  if (S && ax) {
+    // Beyond the pit, the space between sleeve and body is split down the middle.
+    const X = Math.abs(x), [A, P] = S, [d, e] = ax, t = Math.min(Math.max((y - A[1]) / (P[1] - A[1]), 0), 1);
+    const arm = y < P[1] ? X > A[0] + (P[0] - A[0]) * t ** 1.6 - 2.2 * Math.sin(Math.PI * t) : X > P[0] + (y - P[1]) * (d[0] / d[1]) * 0.3;
+    if (arm) { const a = X - P[0], c = y - P[1]; return { v: P[1] + a * d[0] + c * d[1], u: (P[0] - a * e[0] - c * e[1]) * Math.sign(x), arm }; }
+  } else if (L) return { u: x - Math.sign(x) * (L.to - L.from) * Math.max(y - L.y, 0) / Math.max(L.end - L.y, 1), v: y, arm: false };
+  return { u: x, v: y, arm: false };
+}
 /** How the fabric lies on the garment: its real width in cm, its turn in degrees and how light it is. */
 export interface Lay { cm: number; turn: number; light: number }
 /** Paints the front and the back of a shape in a fabric. `sleeve` is a second fabric for the sleeves. */
@@ -123,15 +134,9 @@ export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: La
   const ready = (t: Pic, l: Lay) => { const W = Math.max(2, Math.min(Math.round(l.cm / cm), t.width * 2)), H = Math.max(2, Math.round((W * t.height) / t.width)), a = (l.turn * Math.PI) / 180; return { t: W < t.width ? crop(t, 0, 0, t.width, t.height, W, H) : t, k: l.cm, r: (l.cm * t.height) / t.width, c: Math.cos(a), s: Math.sin(a), g: l.light }; };
   const main = ready(tile, lay), arm = sleeve ? ready(sleeve.tile, sleeve.lay) : main;
   const paintSide = (back: boolean): Pic => {
-    const o = pic(w, h), flip = back ? -1 : 1, S = p.shoulder, ax = p.axis, L = p.legs;
-    // Beyond the pit, the space between sleeve and body is split down the middle.
+    const o = pic(w, h), flip = back ? -1 : 1;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const x = p.x0 + (i + 0.5) * cm, y = p.y0 + (j + 0.5) * cm, q = (j * w + i) * 4; let u = x, v = y, f = main;
-      if (S && ax) {
-        const X = Math.abs(x), [A, P] = S, [d, e] = ax;
-        const out = y < P[1] ? X > A[0] + (P[0] - A[0]) * Math.max((y - A[1]) / (P[1] - A[1]), 0) ** 1.6 - 2.2 * Math.sin(Math.PI * Math.min(Math.max((y - A[1]) / (P[1] - A[1]), 0), 1)) : X > P[0] + (y - P[1]) * (d[0] / d[1]) * 0.3;
-        if (out) { const a = X - P[0], c = y - P[1]; v = P[1] + a * d[0] + c * d[1]; u = -(a * e[0] + c * e[1]) * Math.sign(x) + P[0] * Math.sign(x); f = arm; }
-      } else if (L) { const t = Math.max(y - L.y, 0) / Math.max(L.end - L.y, 1); u = x - Math.sign(x) * (L.to - L.from) * t; }
+      const x = p.x0 + (i + 0.5) * cm, y = p.y0 + (j + 0.5) * cm, q = (j * w + i) * 4, z = place(p, x, y), f = z.arm ? arm : main, v = z.v; let u = z.u;
       u *= flip;
       const T = f.t, tx = (((u * f.c + v * f.s) / f.k) % 1 + 1) % 1 * T.width, ty = (((-u * f.s + v * f.c) / f.r) % 1 + 1) % 1 * T.height;
       const a = Math.floor(tx - 0.5), c = Math.floor(ty - 0.5), fx = tx - 0.5 - a, fy = ty - 0.5 - c, a0 = (a + T.width) % T.width, a1 = (a + 1) % T.width, c0 = ((c + T.height) % T.height) * T.width, c1 = ((c + 1) % T.height) * T.width, D = T.data;
@@ -149,7 +154,7 @@ export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: La
   return { front: paintSide(false), back: paintSide(true) };
 }
 /** A seam, a row of stitches or a zip along a line. */
-function stroke(o: Pic, at: P2[], l: Line, cm: number) {
+export function stroke(o: Pic, at: P2[], l: Line, cm: number) {
   const r = Math.max(l.w / cm / 2, 0.7); let run = 0;
   for (let n = 0; n + 1 < at.length; n++) {
     const A = at[n]!, B = at[n + 1]!, X = B[0] - A[0], Y = B[1] - A[1], L = Math.hypot(X, Y); if (L < 1e-6) continue;
