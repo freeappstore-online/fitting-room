@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, useToast } from '@freeappstore/sdk/ui';
 import { keepOutfit, lastOn, putItOn, takeOff, tuck, uid, useData, wear, woreToday } from '../app/data';
+import { host } from '../app/host';
 import { mirror, retry, useMirror, WHY } from '../app/mirror';
 import { addSamples } from '../app/samples';
 import { find } from '../app/data';
@@ -12,11 +13,7 @@ export type Go = (href: string) => void;
 /** Colours for saved pictures, which are always light. */
 const GROUND: [string, string] = ['rgb(247 242 236)', 'rgb(222 212 202)'];
 export const pictureOf = async (w = 540, h = 960, caption = '') => { const s = mirror().stage; if (!s) throw new Error('The 3D view is not ready yet.'); return s.snap(w, h, GROUND, 0.25, caption); };
-export async function sharePicture() {
-  const b = await pictureOf(1080, 1920, 'Fitting Room'), f = new File([b], 'my-outfit.jpg', { type: 'image/jpeg' });
-  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if (e instanceof DOMException && e.name === 'AbortError') return; } }
-  const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000);
-}
+export const sharePicture = async () => host.give(await pictureOf(1080, 1920, 'Fitting Room'), 'my-outfit.jpg', true);
 /** A random outfit from what is in the wardrobe. */
 export function shuffled(items: Item[], pick = Math.random): Wear[] {
   const of = (g: Group) => { const l = items.filter((i) => typeOf(i.type).group === g); return l.length ? [{ id: l[Math.floor(pick() * l.length)]!.id }] : []; };

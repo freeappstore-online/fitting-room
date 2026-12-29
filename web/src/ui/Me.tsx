@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, PageHeader, useToast } from '@freeappstore/sdk/ui';
 import { backup, isBackup, removeItem, removeOutfit, restore, setFace, setMe, useData, wear, get } from '../app/data';
+import { host } from '../app/host';
 import { EYES, HAIRS, SKINS, useMirror } from '../app/mirror';
 import { type Me as Person, START } from '../app/types';
 import { HAIR_STYLES, type HairStyle } from '../app/hairstyles';
@@ -25,11 +26,7 @@ export function MeScreen({ go }: { go: Go }) {
   const save = async () => {
     setBusy('save'); setBad('');
     try {
-      const b = new Blob([JSON.stringify({ app: 'fitting-room', version: 1, ...(await backup()) })], { type: 'application/json' }), name = `fitting-room-${new Date().toISOString().slice(0, 10)}.json`, f = new File([b], name, { type: b.type });
-      // An app on an iPhone's home screen has no downloads, so the file goes to the share sheet, which can save it.
-      let sent = false;
-      if ((navigator as { standalone?: boolean }).standalone && navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); sent = true; } catch (e) { sent = e instanceof DOMException && e.name === 'AbortError'; }
-      if (!sent) { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
+      await host.give(new Blob([JSON.stringify({ app: 'fitting-room', version: 1, ...(await backup()) })], { type: 'application/json' }), `fitting-room-${new Date().toISOString().slice(0, 10)}.json`, false);
     } catch (e) { setBad(says(e)); }
     setBusy('');
   };
@@ -79,7 +76,7 @@ export function MeScreen({ go }: { go: Go }) {
               <div><p className="mb-1 text-sm font-semibold">Eyes</p><Swatches label="Eyes" options={EYES} names={EYE_NAMES} value={me.eyes ?? (m.faceColours ? undefined : EYES[1])} auto={m.faceColours?.eyes} onPick={(eyes) => look({ eyes })} /></div>
             </Section>
           </div>
-          <Section title="Your data" note="Everything is on this device only. Clearing the browser’s data deletes it, so keep a backup.">
+          <Section title="Your data" note="Everything is kept on this device only. Clearing the browser’s data deletes it, so keep a backup.">
             <div className="flex flex-wrap gap-2"><Button disabled={!!busy} onClick={() => void save()}>{busy === 'save' ? 'Getting it ready' : 'Save a backup'}</Button><Button disabled={!!busy} onClick={() => file.current?.click()}>{busy === 'load' ? 'Bringing it back' : 'Bring back a backup'}</Button><Button tone="danger" icon="bin" disabled={!!busy || (!items.length && !outfits.length && !me.set && !me.face)} onClick={() => setWipe(true)}>Delete everything</Button></div>
             <input ref={file} type="file" accept="application/json,.json" aria-label="Backup file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void load(f); }} />
             <p className="text-sm text-muted">The backup holds your face and clothes photos, so keep it somewhere private.</p>
