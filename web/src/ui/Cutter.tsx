@@ -48,8 +48,8 @@ export function Cutter({ photo, first, onDone }: { photo: HTMLCanvasElement; fir
   return (
     <div>
       <p className="text-sm">{busy ? 'Finding the edges…' : some ? `The bright line should follow the item. ${HELP[tool]}` : HELP[tool]}</p>
-      <div className="relative mt-2 flex justify-center rounded-2xl bg-panel">
-        <canvas ref={canvas} width={W} height={H} role="img" aria-label="Your photo with the item's outline" className={`max-h-[56svh] w-auto rounded-2xl ${rub ? 'touch-none' : ''} ${busy ? 'opacity-70' : 'cursor-crosshair'}`}
+      <div className="relative mt-2 rounded-2xl bg-panel">
+        <canvas ref={canvas} width={W} height={H} role="img" aria-label="Your photo with the item's outline" className={`mx-auto block h-auto max-h-[56svh] w-auto max-w-full rounded-2xl ${rub ? 'touch-none' : ''} ${busy ? 'opacity-70' : 'cursor-crosshair'}`}
           onPointerDown={(e) => { if (busy) return; if (rub) { e.currentTarget.setPointerCapture(e.pointerId); keep(); last.current = null; dab(where(e), e.currentTarget.clientWidth); later(); } }}
           onPointerMove={(e) => { if (rub && last.current && e.buttons) { dab(where(e), e.currentTarget.clientWidth); later(); } }}
           onPointerUp={() => { last.current = null; }} onPointerCancel={() => { last.current = null; }}

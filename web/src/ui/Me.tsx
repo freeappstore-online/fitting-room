@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog, PageHeader, useToast } from '@freeappstore/sdk/ui';
 import { backup, isBackup, removeItem, removeOutfit, restore, setFace, setMe, useData, wear, get } from '../app/data';
 import { EYES, HAIRS, SKINS, useMirror } from '../app/mirror';
@@ -11,7 +11,9 @@ import { StageView } from './StageView';
 const HAIR: Record<HairStyle, string> = { none: 'No hair', buzz: 'Buzz cut', short: 'Short', swept: 'Swept back', side: 'Side parting', curls: 'Curls', afro: 'Afro', bob: 'Bob', long: 'Long', waves: 'Long waves', ponytail: 'Ponytail', bun: 'Bun' };
 const SKIN_NAMES = ['Very light', 'Light', 'Light tan', 'Tan', 'Brown', 'Dark brown', 'Deep brown', 'Very deep brown'], HAIR_NAMES = ['Black', 'Dark brown', 'Brown', 'Light brown', 'Dark blonde', 'Blonde', 'Red', 'Grey', 'White', 'Purple', 'Pink', 'Blue'], EYE_NAMES = ['Dark brown', 'Brown', 'Hazel', 'Green', 'Blue', 'Grey'];
 function Slide({ label, from, to, value, onSet }: { label: string; from: string; to: string; value: number; onSet: (v: number) => void }) {
-  const [v, setV] = useState<number | null>(null), done = () => { if (v !== null) { onSet(v / 100); setV(null); } };
+  const [v, setV] = useState<number | null>(null), done = () => { if (v !== null) { onSet(v / 100); setV(null); } }, late = useRef(done); late.current = done;
+  // Not every phone says when a finger leaves a slider, so resting for a moment counts too.
+  useEffect(() => { if (v === null) return; const t = setTimeout(() => late.current(), 900); return () => clearTimeout(t); }, [v]);
   return <label className="block"><span className="text-sm font-semibold">{label}</span><input type="range" min={0} max={100} value={v ?? Math.round(value * 100)} onChange={(e) => setV(Number(e.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done} className="mt-1 h-11 w-full cursor-pointer accent-accent" /><span className="flex justify-between text-xs text-muted"><span>{from}</span><span>{to}</span></span></label>;
 }
 export function MeScreen({ go }: { go: Go }) {
@@ -22,8 +24,11 @@ export function MeScreen({ go }: { go: Go }) {
   const save = async () => {
     setBusy('save'); setBad('');
     try {
-      const b = new Blob([JSON.stringify({ app: 'fitting-room', version: 1, ...(await backup()) })], { type: 'application/json' }), a = document.createElement('a'), u = URL.createObjectURL(b);
-      a.href = u; a.download = `fitting-room-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 20000);
+      const b = new Blob([JSON.stringify({ app: 'fitting-room', version: 1, ...(await backup()) })], { type: 'application/json' }), name = `fitting-room-${new Date().toISOString().slice(0, 10)}.json`, f = new File([b], name, { type: b.type });
+      // An app on an iPhone's home screen has no downloads, so the file goes to the share sheet, which can save it.
+      let sent = false;
+      if ((navigator as { standalone?: boolean }).standalone && navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); sent = true; } catch (e) { sent = e instanceof DOMException && e.name === 'AbortError'; }
+      if (!sent) { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 20000); }
     } catch (e) { setBad(says(e)); }
     setBusy('');
   };

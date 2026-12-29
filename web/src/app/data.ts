@@ -83,7 +83,8 @@ export async function addItem(it: Item, front: Uint8Array, back?: Uint8Array) {
   const c = await keepItems(old ? state.items.map((i) => (i.id === it.id ? it : i)) : [it, ...state.items]);
   return a && b && c;
 }
-export const editItem = (id: string, p: Partial<Item>) => keepItems(state.items.map((i) => (i.id === id ? { ...i, ...p, rev: i.rev + 1 } : i)));
+/** Changes an item. A new name changes nothing in the mirror, so it doesn't count as a new version. */
+export const editItem = (id: string, p: Partial<Item>) => keepItems(state.items.map((i) => (i.id === id ? { ...i, ...p, rev: Object.keys(p).every((k) => k === 'name') ? i.rev : i.rev + 1 } : i)));
 export async function removeItem(id: string) {
   wear(state.wears.filter((w) => w.id !== id));
   await keepItems(state.items.filter((i) => i.id !== id));
@@ -126,8 +127,8 @@ export async function backup(): Promise<Backup> {
 export const isBackup = (v: unknown): v is Backup => {
   const b = v as Partial<Backup> | null, num = (x: unknown) => typeof x === 'number' && Number.isFinite(x);
   return !!b && typeof b === 'object' && !!b.me && num(b.me.height) && Array.isArray(b.items) && Array.isArray(b.outfits) && !!b.pictures && typeof b.pictures === 'object'
-    && b.items.every((i) => !!i && typeof i.id === 'string' && /^[\w-]{1,40}$/.test(i.id) && Array.isArray(i.outline) && i.outline.length > 5 && num(i.w) && num(i.h) && typeof i.marks === 'object' && typeof i.type === 'string')
-    && b.outfits.every((o) => !!o && typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) && Array.isArray(o.wears)) && Object.values(b.pictures).every((p) => typeof p === 'string');
+    && b.items.every((i) => !!i && typeof i.id === 'string' && /^[\w-]{1,40}$/.test(i.id) && Array.isArray(i.outline) && i.outline.length > 5 && num(i.w) && num(i.h) && !!i.marks && typeof i.marks === 'object' && !!i.size && typeof i.size === 'object' && Array.isArray(i.worn) && typeof i.type === 'string')
+    && b.outfits.every((o) => !!o && typeof o.id === 'string' && /^[\w-]{1,40}$/.test(o.id) && Array.isArray(o.wears) && o.wears.every((w) => !!w && typeof w.id === 'string') && Array.isArray(o.worn)) && Object.values(b.pictures).every((p) => typeof p === 'string');
 };
 /** Brings a backup back beside what is already here; the same item is replaced. */
 export async function restore(b: Backup, person: boolean) {

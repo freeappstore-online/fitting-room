@@ -47,7 +47,10 @@ export default function App() {
     void open();
     const sync = () => setPath(window.location.pathname);
     window.addEventListener('popstate', sync);
-    return () => window.removeEventListener('popstate', sync);
+    // On an iPhone a press on a button leaves the cursor in the box, so what was typed there is taken in first.
+    const settle = (e: MouseEvent) => { const a = document.activeElement; if (a instanceof HTMLInputElement && a.type !== 'range' && a.type !== 'file' && e.target instanceof Node && !a.contains(e.target) && !(e.target instanceof Element && e.target.closest('label')?.contains(a))) a.blur(); };
+    document.addEventListener('click', settle, true);
+    return () => { window.removeEventListener('popstate', sync); document.removeEventListener('click', settle, true); };
   }, []);
   const go = (href: string) => { window.history.pushState(null, '', href); setPath(window.location.pathname); window.scrollTo(0, 0); };
   const up = parent(path), wide = path === '/' || path === '/me';

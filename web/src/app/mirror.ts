@@ -60,7 +60,7 @@ async function clothes(stage: Stage, force: boolean) {
   if (!force && lk === lookKey) return;
   const names = on.length ? `Putting on ${on.length === 1 ? on[0]!.it.name : `${on.length} items`}` : 'Standing up';
   set({ busy: names, share: 0.05 });
-  const left: Missed[] = [];
+  const left: Missed[] = [], pics = new Map(on.map(({ it }) => [it.id, key(it)]));
   for (const { it } of on) if (!stage.hasCloth(key(it))) {
     const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
     // An item without its photo stays off, instead of showing as a black shape.
@@ -70,7 +70,7 @@ async function clothes(stage: Stage, force: boolean) {
   const garments = on.flatMap(({ w, it, t }) => (t.kind === 'shoe' ? [] : [{ shape: { id: it.id, kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, r) }, tucked: !!w.tucked, outer: t.group === 'outer' }]));
   const shoes: ShoeShape | undefined = shoe && { id: shoe.id, outline: shoe.outline, w: shoe.w, h: shoe.h, toeLeft: !!shoe.toeLeft, length: r.shoe + 1.4, ...(shoe.heel !== undefined ? { heel: shoe.heel } : {}), ...(shoe.type === 'sandals' ? { open: true } : {}) };
   const L = await ask('dress', { clothes: garments, ...(shoes ? { shoes } : {}), pose }, (a, b) => set({ share: Math.max(0.05, a / b) }));
-  stage.setLook(L, (id) => { const it = find(id); return it ? key(it) : id; }, on.some((x) => x.t.group === 'bottoms' || x.t.group === 'dresses'));
+  stage.setLook(L, (id) => pics.get(id) ?? id, on.some((x) => x.t.group === 'bottoms' || x.t.group === 'dresses'));
   lookKey = lk; left.push(...L.left); stage.keepCloths(new Set(on.map(({ it }) => key(it))));
   set({ left, on: on.flatMap(({ it }) => (left.some((x) => x.id === it.id) ? [] : [it.id])), notes: L.clothes.map((c) => ({ id: c.id, parts: c.report, measured: find(c.id)?.size.how === 'measured' })) });
 }

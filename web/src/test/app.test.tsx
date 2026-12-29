@@ -76,3 +76,18 @@ it('opens on the jacket that was just scanned and says how far it is', async () 
   await act(async () => { tile()!.click(); }); expect(d.get().wears.some((w) => w.id === 'jk')).toBe(true);
   d.takeOff('jk'); expect(d.get().wears.some((w) => w.id === 'jk')).toBe(false); await d.removeItem('jk'); await s.close();
 });
+
+it('takes in a size that is still being typed when a button is pressed', async () => {
+  const d = await import('../app/data'), s = await show('/me'), box = [...s.host.querySelectorAll('label')].find((l) => l.textContent === 'Height')!, f = document.getElementById(box.htmlFor) as HTMLInputElement;
+  await act(async () => { f.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(f, '177'); f.dispatchEvent(new Event('input', { bubbles: true })); });
+  await press(s.host, 'Curls'); expect(document.activeElement).not.toBe(f); expect(d.get().me.height).toBe(177); await s.close();
+});
+it('keeps a slider that is let go of without a word from the phone', async () => {
+  const d = await import('../app/data'), s = await show('/me'), f = s.host.querySelector<HTMLInputElement>('input[type=range]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(f, '80'); f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); expect(d.get().me.gender).toBe(0.8); await s.close();
+});
+it('does not dress the person again for a new name', async () => {
+  const d = await import('../app/data'); await d.addItem({ ...tee, id: 'nm' }, new Uint8Array([1])); const rev = d.find('nm')!.rev;
+  await d.editItem('nm', { name: 'Best tee' }); expect(d.find('nm')).toMatchObject({ name: 'Best tee', rev }); await d.editItem('nm', { back: 'plain' }); expect(d.find('nm')!.rev).toBe(rev + 1); await d.removeItem('nm');
+});
