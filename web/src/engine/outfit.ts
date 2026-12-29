@@ -1,7 +1,7 @@
 // Dresses the figure in a whole outfit, inner layers first, and hands back plain arrays to draw.
 import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
 import { covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, putOn, settle, type Worn } from './cloth';
-import { buried, under } from './layers';
+import { buried, inside as within, pressed, under } from './layers';
 import { normals as normalsOf, type V3 } from './math';
 import { type Field } from './sdf';
 import { type Fault, makePattern, type Kind, type Marks, Misfit, type P2, type Pattern } from './pattern';
@@ -122,9 +122,9 @@ export class Dresser {
       covered(tights, tightsN, D.nTights, X, N, p.edge, hiddenBasics, -1, 3.4, 3);
       if (made && made.top >= 22 && it.shape.kind === 'trousers') for (let i = 0; i < hide.length; i++) if (X[i * 3 + 1]! < made.top - 1) hide[i] = 1;
       const below = done.length ? under(Q, to!.N, D.nBody, X, N, p.edge) : mine;
-      for (const d of done) { covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4); buried(d.X, d.hide, Q, below); }
+      for (const d of done) { covered(d.X, d.N, d.hide.length, X, N, p.edge, d.hide, 1.4, 4); buried(d.X, d.N, d.hide, Q, to!.N, below, X, N, p.edge); within(d.X, d.N, X, N, p.edge, to!.field, d.w.m.e); d.N = normalsOf(d.X, d.w.m.tri); }
       done.push({ p, w, X, N, hide, id: it.shape.id });
-      if (n < list.length - 1) { const l: Layer = { pos: X, nor: N, inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
+      if (n < list.length - 1) { const l: Layer = { ...(it.shape.kind === 'top' ? pressed(X, N, p.edge, Q, to!.N, D.nBody) : { pos: X, nor: N }), inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
       tick(n + 1, total);
     });
     const J = D.nBody + D.nTights + 2 * D.bones.length;
