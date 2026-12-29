@@ -66,3 +66,13 @@ it('opens a shop link, and says so when a shop refuses', async () => {
   // Words never go anywhere by themselves: the AI needs a sign-in, a key and a press.
   await type('a blue linen shirt'); await act(async () => { await new Promise((r) => setTimeout(r, 200)); }); expect(s.text()).toContain('Let an AI find it in shops'); expect(s.text()).toMatch(/Sign in with Google|Open my keys/); expect(seen.some(([u]) => /openai|proxy/.test(u) || u.includes('linen'))).toBe(false); await s.close();
 });
+
+it('opens on the jacket that was just scanned and says how far it is', async () => {
+  const d = await import('../app/data'), it2: Item = { ...tee, id: 'jk', name: 'Black jacket', type: 'jacket' };
+  await d.addItem(it2, new Uint8Array([1])); d.putItOn(it2); expect(d.lastOn()?.id).toBe('jk'); d.putItOn(it2); expect(d.get().wears.some((w) => w.id === 'jk')).toBe(true);
+  const s = await show('/'); const tile = () => [...s.host.querySelectorAll('button')].find((b) => b.textContent?.includes('Black jacket'));
+  expect(tile()?.textContent).toMatch(/Going on|Not on/);
+  // A tap while it is still on its way must not take it off again.
+  await act(async () => { tile()!.click(); }); expect(d.get().wears.some((w) => w.id === 'jk')).toBe(true);
+  d.takeOff('jk'); expect(d.get().wears.some((w) => w.id === 'jk')).toBe(false); await d.removeItem('jk'); await s.close();
+});

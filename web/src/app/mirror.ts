@@ -1,17 +1,18 @@
 // Keeps the 3D person in step with the app's data: body and face first, then clothes. The newest wish always wins.
 import { useSyncExternalStore } from 'react';
 import type { FacePhoto } from '../engine/facephoto';
-import type { ShoeShape } from '../engine/outfit';
+import type { Left, ShoeShape } from '../engine/outfit';
 import type { RGB } from '../engine/pixels';
 import type { Stage } from '../engine/stage';
-import { ask, boot } from './engine';
+import { ask, boot, life } from './engine';
 import { find, get, listen, open, picture } from './data';
 import { picOf } from './pics';
 import { mend } from './samples';
 import { cmPerPx, type FitNote, type Item, type Me, type Reading, typeOf } from './types';
 
-export interface Mirror { stage: Stage | null; busy: string | null; share: number; trouble: string | null; reading: Reading | null; notes: FitNote[]; faceColours: { skin: string; hair: string; eyes: string } | null }
-let m: Mirror = { stage: null, busy: 'Getting the fitting room ready', share: 0, trouble: null, reading: null, notes: [], faceColours: null };
+export interface Missed { id: string; why: Left['why'] | 'photo' }
+export interface Mirror { stage: Stage | null; busy: string | null; share: number; trouble: string | null; reading: Reading | null; notes: FitNote[]; /** Items the 3D person has on now, and the ones that could not go on. */ on: string[]; left: Missed[]; faceColours: { skin: string; hair: string; eyes: string } | null }
+let m: Mirror = { stage: null, busy: 'Getting the fitting room ready', share: 0, trouble: null, reading: null, notes: [], on: [], left: [], faceColours: null };
 const subs = new Set<() => void>();
 const set = (p: Partial<Mirror>) => { m = { ...m, ...p }; for (const f of subs) f(); };
 export const useMirror = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => m, () => m);
@@ -30,7 +31,7 @@ let faceKey = '', facePhoto: FacePhoto | undefined, personKey = '', running = fa
 const key = (i: Item) => `${i.id}@${i.rev}`;
 
 async function person(stage: Stage, me: Me) {
-  const pk = JSON.stringify([me.gender, me.muscle, me.height, me.weight, me.chest, me.waist, me.hips, me.inseam, me.photo, me.faceRev, me.hair, me.hairColour, me.skin, me.eyes]);
+  const pk = JSON.stringify([life(), me.gender, me.muscle, me.height, me.weight, me.chest, me.waist, me.hips, me.inseam, me.photo, me.faceRev, me.hair, me.hairColour, me.skin, me.eyes]);
   if (pk === personKey) return false;
   set({ busy: m.reading ? 'Updating your shape' : 'Shaping your 3D body', share: 0 });
   const fk = me.face ? String(me.faceRev) : '';
@@ -59,33 +60,59 @@ async function clothes(stage: Stage, force: boolean) {
   if (!force && lk === lookKey) return;
   const names = on.length ? `Putting on ${on.length === 1 ? on[0]!.it.name : `${on.length} items`}` : 'Standing up';
   set({ busy: names, share: 0.05 });
+  const left: Missed[] = [];
   for (const { it } of on) if (!stage.hasCloth(key(it))) {
     const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
     // An item without its photo stays off, instead of showing as a black shape.
-    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined }); else on = on.filter((x) => x.it.id !== it.id);
+    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined }); else { left.push({ id: it.id, why: 'photo' }); on = on.filter((x) => x.it.id !== it.id); }
   }
   const shoe = on.find((x) => x.t.kind === 'shoe')?.it;
   const garments = on.flatMap(({ w, it, t }) => (t.kind === 'shoe' ? [] : [{ shape: { id: it.id, kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, r) }, tucked: !!w.tucked, outer: t.group === 'outer' }]));
   const shoes: ShoeShape | undefined = shoe && { id: shoe.id, outline: shoe.outline, w: shoe.w, h: shoe.h, toeLeft: !!shoe.toeLeft, length: r.shoe + 1.4, ...(shoe.heel !== undefined ? { heel: shoe.heel } : {}), ...(shoe.type === 'sandals' ? { open: true } : {}) };
   const L = await ask('dress', { clothes: garments, ...(shoes ? { shoes } : {}), pose }, (a, b) => set({ share: Math.max(0.05, a / b) }));
   stage.setLook(L, (id) => { const it = find(id); return it ? key(it) : id; }, on.some((x) => x.t.group === 'bottoms' || x.t.group === 'dresses'));
-  lookKey = lk;
-  set({ notes: L.clothes.map((c) => ({ id: c.id, parts: c.report, measured: find(c.id)?.size.how === 'measured' })) });
+  lookKey = lk; left.push(...L.left); stage.keepCloths(new Set(on.map(({ it }) => key(it))));
+  set({ left, on: on.flatMap(({ it }) => (left.some((x) => x.id === it.id) ? [] : [it.id])), notes: L.clothes.map((c) => ({ id: c.id, parts: c.report, measured: find(c.id)?.size.how === 'measured' })) });
 }
-async function run() {
+async function run(twice = false) {
   if (running) { again = true; return; }
   running = true;
+  const from = life();
   try {
     do {
       again = false;
       const stage = m.stage; if (!stage) break;
+      const moved = () => { if (m.stage === stage) return false; personKey = ''; lookKey = ''; again = !!m.stage; return true; };
       const changed = await person(stage, get().me);
+      if (moved()) continue;
       if (again && changed && lookKey) { lookKey = ''; continue; }
       await clothes(stage, changed || !lookKey);
+      if (moved()) continue;
     } while (again);
     set({ busy: null, share: 1, trouble: null });
-  } catch (e) { personKey = ''; lookKey = ''; set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view stopped. Try again.' }); }
+  } catch (e) {
+    personKey = ''; lookKey = '';
+    // The engine stopped on the way: once more from the start, before saying so.
+    if (life() !== from && !twice) { running = false; await run(true); return; }
+    set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view stopped. Try again.' });
+  }
   running = false;
+}
+/** A phone can take the 3D drawing away, for example while its camera is open. Then the view is built again. */
+let falls: number[] = [];
+function stand(s: Stage): Stage {
+  s.onLost = () => {
+    const now = Date.now(); falls = [...falls.filter((t) => now - t < 60000), now];
+    s.dispose(); personKey = ''; lookKey = '';
+    if (falls.length > 3) { fallen = true; set({ stage: null, busy: null, trouble: 'This phone keeps stopping the 3D view. Close other apps, then try again.' }); return; }
+    void rebuild();
+  };
+  return s;
+}
+let fallen = false;
+async function rebuild() {
+  set({ stage: null, trouble: null, busy: 'Setting up the 3D view again' });
+  try { const [raw, S] = await Promise.all([boot(), import('../engine/stage')]); personKey = ''; lookKey = ''; fallen = false; set({ stage: stand(new S.Stage(raw)) }); await run(); } catch (e) { fallen = true; set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view could not start.' }); }
 }
 /** Starts the 3D view the first time a screen needs it. */
 export async function start() {
@@ -94,9 +121,21 @@ export async function start() {
   try {
     set({ trouble: null, busy: 'Getting the fitting room ready' });
     const [raw, S] = await Promise.all([boot(), import('../engine/stage'), open().then(mend)]);
-    set({ stage: new S.Stage(raw) });
+    set({ stage: stand(new S.Stage(raw)) });
     listen(() => void run());
     await run();
   } catch (e) { started = false; set({ busy: null, trouble: e instanceof Error ? e.message : 'The 3D view could not start.' }); }
 }
-export const retry = () => { if (m.stage) void run(); else void start(); };
+/** Can this item be worn with its points where they are? Says what is wrong, or null. */
+export async function wearable(it: Item): Promise<string | null> {
+  const t = typeOf(it.type); if (t.kind === 'shoe') return null;
+  const f = await ask('sews', { kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, m.reading ?? { chest: 96, waist: 80, hips: 98 }) });
+  return f && WHY[f];
+}
+export const WHY: Record<Missed['why'], string> = {
+  points: 'The points don’t match the shape of the item. Drag each one to the place it is named after, with the collar or waistband at the top.',
+  size: 'With these points it comes out far too big. Check the two blue points, or the width you measured.',
+  photo: 'Its photo is missing on this device. Delete it and scan it again.',
+  other: 'Something is wrong with its shape. Check its points, or scan it again lying flat.',
+};
+export const retry = () => { if (m.stage) void run(); else if (fallen) void rebuild(); else void start(); };

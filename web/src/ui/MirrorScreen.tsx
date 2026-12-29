@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PageHeader, useToast } from '@freeappstore/sdk/ui';
-import { keepOutfit, toggle, tuck, uid, useData, wear, woreToday } from '../app/data';
-import { mirror, useMirror } from '../app/mirror';
+import { keepOutfit, lastOn, putItOn, takeOff, tuck, uid, useData, wear, woreToday } from '../app/data';
+import { mirror, retry, useMirror, WHY } from '../app/mirror';
 import { addSamples } from '../app/samples';
 import { find } from '../app/data';
 import { type FitNote, GROUPS, type Group, type Item, typeOf, type TypeId, type Wear } from '../app/types';
@@ -34,11 +34,17 @@ export function FitLines({ note, item }: { note: FitNote; item: Item }) {
   );
 }
 export function MirrorScreen({ go }: { go: Go }) {
-  const d = useData(), m = useMirror(), toast = useToast(), [group, setGroup] = useState<Group>('tops'), [busy, setBusy] = useState(false);
+  const d = useData(), m = useMirror(), toast = useToast(), [group, setGroup] = useState<Group>(() => { const i = lastOn(); return i ? typeOf(i.type).group : 'tops'; }), [busy, setBusy] = useState(false);
   const have = GROUPS.filter((g) => d.items.some((i) => typeOf(i.type).group === g.id)), now = have.some((g) => g.id === group) ? group : have[0]?.id;
   const on = new Set(d.wears.map((w) => w.id)), tops = d.wears.filter((w) => { const i = find(w.id); return i && typeOf(i.type).group === 'tops'; });
   const lows = d.wears.some((w) => { const i = find(w.id); return i && typeOf(i.type).group === 'bottoms'; });
   const measured = m.notes.filter((n) => n.measured && on.has(n.id));
+  /** How far an item is with going on, and what a tap on it does. */
+  const how = (i: Item) => (!on.has(i.id) ? 'off' : m.left.some((x) => x.id === i.id) ? 'stuck' : m.on.includes(i.id) ? 'on' : m.trouble ? 'wait' : 'going');
+  const tap = (i: Item) => {
+    const h = how(i);
+    if (h === 'off') putItOn(i); else if (h === 'on') { takeOff(i.id); toast.show(`${i.name} is off`); } else if (h === 'stuck') go(`/item/${i.id}`); else if (h === 'wait') retry(); else toast.show(`${i.name} is still going on`);
+  };
   const save = async () => {
     try {
       const id = uid(); const b = await pictureOf(360, 640); const rank = (x: TypeId) => GROUPS.findIndex((g) => g.id === typeOf(x).group), names = d.wears.flatMap((w) => find(w.id) ?? []).sort((a, c) => rank(a.type) - rank(c.type)).map((i) => i.name);
@@ -60,6 +66,7 @@ export function MirrorScreen({ go }: { go: Go }) {
       <div className="mt-3 min-w-0 lg:mt-0">
         <div className="hidden lg:block"><h2 className="text-2xl font-bold">What are you wearing?</h2></div>
         {d.trouble && <Notice tone="bad">{d.trouble}</Notice>}
+        {m.left.map((x) => { const i = on.has(x.id) && find(x.id); return i && <div key={x.id} className="mb-3"><Notice tone="bad"><p><strong>{i.name} couldn’t go on.</strong> {WHY[x.why]}</p><Button className="mt-2" onClick={() => go(`/item/${i.id}`)}>{x.why === 'photo' ? 'Open the item' : 'Check its points'}</Button></Notice></div>; })}
         {!d.ready ? null : d.items.length === 0 ? (
           <div className="mt-2">
             <p className="text-lg font-semibold">Try on your own clothes without getting changed.</p>
@@ -76,7 +83,7 @@ export function MirrorScreen({ go }: { go: Go }) {
             <Choices label="Kind of clothes" wrap={false} options={have} value={now} onPick={setGroup} />
             <ul className="-mx-4 mt-1 flex snap-x gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:grid lg:grid-cols-4 lg:overflow-visible lg:px-0">
               {d.items.filter((i) => typeOf(i.type).group === now).map((i) => (
-                <li key={i.id} className="w-24 shrink-0 snap-start lg:w-auto"><button type="button" aria-pressed={on.has(i.id)} onClick={() => toggle(i)} className={`w-full cursor-pointer rounded-xl border-2 bg-panel p-1.5 text-center outline-none focus-visible:ring-2 focus-visible:ring-accent ${on.has(i.id) ? 'border-accent' : 'border-transparent'}`}><CutOut item={i} className="h-20 w-full" /><span className="mt-1 block truncate text-xs">{i.name}</span></button></li>
+                <li key={i.id} className="w-24 shrink-0 snap-start lg:w-auto"><button type="button" aria-pressed={on.has(i.id)} onClick={() => tap(i)} className={`relative w-full cursor-pointer rounded-xl border-2 bg-panel p-1.5 text-center outline-none focus-visible:ring-2 focus-visible:ring-accent ${on.has(i.id) ? 'border-accent' : 'border-transparent'}`}><CutOut item={i} className="h-20 w-full" /><span className="mt-1 block truncate text-xs">{i.name}</span>{on.has(i.id) && <span className={`absolute top-1 right-1 rounded-full px-2 py-0.5 text-xs font-semibold ${how(i) === 'on' ? 'bg-accent text-paper' : how(i) === 'stuck' ? 'bg-danger-soft text-danger' : 'bg-accent-soft text-accent-deep'}`}>{{ on: 'On', stuck: 'Not on', wait: 'Not on', going: 'Going on', off: '' }[how(i)]}</span>}</button></li>
               ))}
               <li className="w-24 shrink-0 snap-start lg:w-auto"><button type="button" onClick={() => go('/add')} className="flex h-full min-h-28 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong text-sm font-semibold text-accent outline-none focus-visible:ring-2 focus-visible:ring-accent">Scan<br />clothes</button></li>
             </ul>

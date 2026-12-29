@@ -3,10 +3,11 @@ import type { FreeAppStore } from '@freeappstore/sdk';
 import { PageHeader, Spinner, useToast } from '@freeappstore/sdk/ui';
 import { backFromPhoto, plainBackOf } from '../app/backs';
 import { findWearer, overlay, type Wearer } from '../app/cutout';
-import { addItem, get, toggle, uid } from '../app/data';
+import { addItem, get, putItOn, uid } from '../app/data';
 import { ask } from '../app/engine';
 import type { Shown } from '../app/found';
-import { canvasFrom, jpeg, openPhoto, pixels, widen } from '../app/pics';
+import { wearable } from '../app/mirror';
+import { canvasFrom, jpeg, openPhoto, pixels, turned, widen } from '../app/pics';
 import { canPractise, practicePhoto } from '../app/samples';
 import { type TypeId, typeOf } from '../app/types';
 import type { Marks, P2 } from '../engine/pattern';
@@ -31,10 +32,12 @@ function Shot({ photo }: { photo: HTMLCanvasElement }) {
 export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
   const [online, setOnline] = useState(() => new URLSearchParams(window.location.search).has('online')), [web, setWeb] = useState<Web | null>(null), [shown, setShown] = useState<Shown>(), [wearer, setWearer] = useState<Wearer | null>(), [doubt, setDoubt] = useState(''), newest = useRef(0);
   const toast = useToast(), [type, setType] = useState<TypeId>(), [queue, setQueue] = useState<File[]>([]), [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [shape, setShape] = useState<Shape | null>(null), [cut, setCut] = useState<Cut | null>(null);
-  const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false);
+  const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false), [turns, setTurns] = useState(0);
   const url = useMemo(() => cut && canvasFrom(cut.front).toDataURL('image/jpeg', 0.9), [cut]);
   useEffect(() => (photo ? pwa?.addBusyGuard(() => true) : undefined), [photo]);
   useEffect(() => { if (type) void import('../../vision/vision').then((v) => v.warmCutter()).catch(() => undefined); }, [type]);
+  // The photo tool takes a lot of a phone's memory, which the 3D person needs next.
+  useEffect(() => () => { void import('../../vision/vision').then((v) => v.dropCutter()).catch(() => undefined); }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [step, photo]);
   const open = async (files: File[]) => {
     setWeb(null); setShown(undefined); setWearer(undefined); setDoubt(''); setBad(''); setCut(null); setShape(null); setBack(null); setInfo(null); setStep(0); setPhoto(null); setPractice(false); setQueue(files);
@@ -93,6 +96,15 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
     } catch (e) { setBad(says(e)); }
     setBusy('');
   };
+  /** For a photo that came in on its side: a quarter turn to the right. */
+  const turn = () => { if (!photo) return; setPhoto(turned(photo)); setShape(null); setCut(null); setBack(null); setBad(''); setTurns((n) => n + 1); setStep(0); };
+  /** Points that would make an item nobody can wear are caught here, not in front of the mirror. */
+  const pointed = async () => {
+    if (!cut || !info || !type) return;
+    setBusy('Checking the points'); setBad('');
+    try { const no = await wearable({ id: 'new', name: '', type, w: cut.front.width, h: cut.front.height, outline: cut.outline, marks: cut.marks, size: { how: 'fits', ease: 'regular' }, back: 'same', added: 0, worn: [], rev: 0 }); if (no) setBad(no); else setStep(2); } catch (e) { setBad(says(e)); }
+    setBusy('');
+  };
   const backPhoto = async (f: File) => {
     if (!cut || !type) return;
     setBackBusy('Cutting out the back'); setBad('');
@@ -108,8 +120,8 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
       const other = info.back === 'photo' ? back ?? undefined : info.back === 'plain' ? await plainBackOf(cut.front, cut.outline, type) : undefined;
       const it = { id, name: info.name.trim() || (practice ? `Practice ${t.label.toLowerCase().replace('t-', 'T-')}` : n ? `${t.label} ${n + 1}` : t.label), type, ...(practice ? { sample: true } : {}), w: cut.front.width, h: cut.front.height, outline: cut.outline, marks: cut.marks, size: info.size, back: info.back, toeLeft: info.toeLeft, ...(info.heel !== undefined ? { heel: info.heel } : {}), added: Date.now(), worn: [], rev: 1, ...(web ? { from: { link: web.link, shop: web.shop }, ...(web.sizes?.length ? { sizes: web.sizes } : {}) } : {}) };
       const ok = await addItem(it, front, other);
-      toggle(it); setCount((c) => c + 1);
-      toast.show(ok ? `${it.name} added` : `${it.name} is on, but it could not be saved`);
+      putItOn(it); setCount((c) => c + 1);
+      toast.show(ok ? `${it.name} added${queue.length > 1 ? '' : ', and going on now'}` : `${it.name} is on, but it could not be saved`);
       const rest = queue.slice(1);
       setBusy('');
       if (rest.length) void open(rest); else go('/');
@@ -162,14 +174,15 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
       <PageHeader title="Add clothes" />
       <ol className="mb-3 flex gap-3 text-sm" aria-label="Steps">{STEPS.map((s, i) => (t.kind === 'shoe' && i === 1 ? null : <li key={s} aria-current={i === step ? 'step' : undefined} className={i === step ? 'font-bold text-accent' : 'text-muted'}>{s}</li>))}{left > 1 && <li className="ml-auto text-muted">{left - 1} more after this</li>}</ol>
       {step > 0 && doubt && <div className="mb-3"><Notice>{doubt}</Notice></div>}
-      {step === 0 && <Cutter key={count + queue.length} photo={photo} first={shape} onDone={(m) => void outlined(m)} />}
-      {step === 1 && cut && url && t.kind !== 'shoe' && <><Points url={url} w={cut.front.width} h={cut.front.height} outline={cut.outline} kind={t.kind} marks={cut.marks} onMove={(marks) => setCut({ ...cut, marks })} /><Button tone="main" className="mt-3 w-full" onClick={() => setStep(2)}>The points are right</Button></>}
+      {step === 0 && t.kind !== 'shoe' && shown !== 'worn' && <div className="mb-2 flex items-center justify-between gap-3"><p className="text-sm">{t.kind === 'trousers' || t.kind === 'skirt' ? 'The waistband' : 'The collar'} has to be at the top.</p><Button icon="right" className="shrink-0" disabled={!!busy} onClick={turn}>Turn</Button></div>}
+      {step === 0 && <Cutter key={`${count + queue.length}/${turns}`} photo={photo} first={shape} onDone={(m) => void outlined(m)} />}
+      {step === 1 && cut && url && t.kind !== 'shoe' && <><Points url={url} w={cut.front.width} h={cut.front.height} outline={cut.outline} kind={t.kind} marks={cut.marks} onMove={(marks) => setCut({ ...cut, marks })} /><Button tone="main" className="mt-3 w-full" disabled={!!busy} onClick={() => void pointed()}>{busy || 'The points are right'}</Button>{!web && <Button tone="quiet" className="mt-1" icon="right" disabled={!!busy} onClick={turn}>It’s on its side. Turn the photo</Button>}</>}
       {step === 2 && cut && info && <>
         {url && <svg aria-hidden="true" viewBox={`0 0 ${cut.front.width} ${cut.front.height}`} className="mx-auto mb-4 h-36"><clipPath id="scan-cut"><polygon points={cut.outline.map((p) => p.join(',')).join(' ')} /></clipPath><image href={url} width={cut.front.width} height={cut.front.height} clipPath="url(#scan-cut)" /></svg>}
         <Details info={info} sizes={web?.sizes} set={(p) => setInfo({ ...info, ...p })} onBack={(f) => void backPhoto(f)} backBusy={backBusy} hasBack={!!back} />
         <Button tone="main" className="mt-6 w-full" disabled={!!busy || !!backBusy} onClick={() => void save()}>{busy || (left > 1 ? 'Save and do the next one' : 'Try it on')}</Button>
       </>}
-      {busy && step < 2 && <div role="status" className="mt-3 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</div>}
+      {busy && step < 1 && <div role="status" className="mt-3 flex items-center gap-2 text-sm"><Spinner size={18} />{busy}</div>}
       {bad && <div className="mt-3"><Notice tone="bad">{bad}</Notice></div>}
       <div className="mt-2 flex justify-between gap-2"><Button tone="quiet" disabled={!!busy} onClick={() => (step === 0 ? (web ? setStep(LOOK) : void open([])) : setStep(step === 2 && t.kind !== 'shoe' ? 1 : 0))}>{step === 0 && !web ? 'Use another photo' : 'Back'}</Button>{left > 1 && <Button tone="quiet" disabled={!!busy} onClick={() => void open(queue.slice(1))}>Skip this one</Button>}</div>
     </div>

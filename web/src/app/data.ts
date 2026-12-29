@@ -93,7 +93,12 @@ export async function removeItem(id: string) {
   await forgetPicture(`${id}:front`); await forgetPicture(`${id}:back`);
 }
 export function wear(wears: Wear[], pose = state.pose) { set({ wears, pose }); void save('wearing', { wears, pose }); }
-export const toggle = (it: Item) => wear(putOn(state.wears, it, find));
+let latest: string | undefined;
+/** The item put on last, which the Mirror opens at. */
+export const lastOn = () => (latest ? find(latest) : undefined);
+/** Puts an item on, and leaves it on if it already is. */
+export function putItOn(it: Item) { latest = it.id; if (!state.wears.some((w) => w.id === it.id)) wear(putOn(state.wears, it, find)); }
+export const takeOff = (id: string) => wear(state.wears.filter((w) => w.id !== id));
 export const tuck = (id: string) => wear(state.wears.map((w) => (w.id === id ? { ...w, tucked: !w.tucked } : w)));
 export async function keepOutfit(o: Outfit, pic?: Uint8Array) {
   if (pic) await keepPicture(`outfit:${o.id}`, pic);
