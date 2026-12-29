@@ -14,7 +14,7 @@ export function StageView({ className, children, view = 'body' }: { className: s
   }, [stage]); // eslint-disable-line
   useEffect(() => { stage?.look(view); }, [view, stage]);
   return (
-    <div className={`relative overflow-hidden rounded-2xl bg-linear-to-b from-panel to-paper-deep ${className}`}>
+    <div className={`relative overflow-hidden rounded-2xl ring-8 ring-paper bg-linear-to-b from-panel to-paper-deep ${className}`}>
       <div ref={host} className="absolute inset-0" />
       {stage && <div className="absolute top-2 right-2 flex flex-col rounded-full bg-panel-glass backdrop-blur">
         <IconButton icon="face" label="Look at the face" on={at === 'face'} onClick={() => stage.look(at === 'face' ? 'body' : 'face')} />

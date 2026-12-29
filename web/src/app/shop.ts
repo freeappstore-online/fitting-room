@@ -3,18 +3,20 @@
 import { cleanSizes, type Found, guessType, readTable, safeLink, shopOf, words } from './found';
 import type { SizeRow } from './types';
 
+/** Whose address it is. The hosts Google keeps its preview pictures on mean nothing to a person. */
+export const whose = (link: string) => (/(^|\.)(gstatic|googleusercontent|ggpht)\.com$/.test(shopOf(link)) ? 'Google' : shopOf(link));
 export class Refused extends Error { constructor(readonly shop: string, readonly what: 'page' | 'picture') { super(`${shop} doesn’t let other apps open its ${what === 'page' ? 'pages' : 'pictures'}.`); this.name = 'Refused'; } }
 const ask = async (url: string, what: 'page' | 'picture'): Promise<Response> => {
   try { return await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000) }); } catch (e) {
     if (e instanceof DOMException && e.name === 'TimeoutError') throw new Error(`${shopOf(url)} did not answer. Try again.`);
     if (!navigator.onLine) throw new Error('There is no connection. Try again when you are online.');
-    throw new Refused(shopOf(url), what);
+    throw new Refused(whose(url), what);
   }
 };
 const check = (r: Response, url: string, what: 'page' | 'picture') => {
   if (r.ok) return;
   if (r.status === 404 || r.status === 410) throw new Error(`${shopOf(url)} says that ${what} doesn’t exist.`);
-  throw new Refused(shopOf(url), what);
+  throw new Refused(whose(url), what);
 };
 /** The picture itself, if its site lets apps use it. */
 export async function getPicture(url: string): Promise<Blob> {
@@ -60,7 +62,20 @@ export function readProduct(v: unknown, url: string): Found | null {
   if (/<table/i.test(about)) for (const t of new DOMParser().parseFromString(about, 'text/html').querySelectorAll('table')) if (!sizes.length) sizes = readTable([...t.querySelectorAll('tr')].map((r) => [...r.querySelectorAll('th,td')].map((c) => words(c.textContent, 60))));
   return { name, type: guessType(name) ?? guessType(`${words(o.type)} ${list(o.tags).filter((t) => typeof t === 'string').join(' ')}`), pictures, link: url, shop: shopOf(url), sizes: cleanSizes(sizes) };
 }
-export async function lookUp(link: string): Promise<Found> {
+/** Whether an address that can't be read is a picture all the same: many have no ending that says so. */
+export const showsPicture = (url: string) => new Promise<boolean>((yes) => {
+  const i = new Image(), end = (ok: boolean) => { clearTimeout(t); i.onload = i.onerror = null; yes(ok); }, t = setTimeout(() => end(false), 15000);
+  i.referrerPolicy = 'no-referrer'; i.onload = () => end(i.naturalWidth > 40 && i.naturalHeight > 40); i.onerror = () => end(false); i.src = url;
+});
+/** A result copied out of Google holds the shop's own addresses. */
+function outOfGoogle(u: URL): { page?: string; picture?: string } {
+  if (!/^(www\.|images\.)?google\.[a-z.]+$/.test(u.hostname)) return {};
+  const q = (...n: string[]) => n.map((k) => safeLink(u.searchParams.get(k))).find(Boolean);
+  return u.pathname === '/imgres' ? { page: q('imgrefurl'), picture: q('imgurl') } : u.pathname === '/url' ? { page: q('url', 'q') } : {};
+}
+export async function lookUp(given: string): Promise<Found> {
+  const g = outOfGoogle(new URL(given)), link = g.page ?? given;
+  if (g.picture) return { name: '', pictures: [g.picture], link, shop: shopOf(link), sizes: [] };
   const u = new URL(link), handle = /^(.*\/products\/[^/]+?)(\.js|\.json)?\/?$/.exec(u.pathname)?.[1];
   if (/\.(jpe?g|png|webp|avif)$/i.test(u.pathname)) { const name = words(decodeURIComponent(u.pathname.split('/').at(-1)!).replace(/\.\w+$/, '').replace(/^\d+px-/, '').replace(/[-_]+/g, ' ')); return { name, type: guessType(name), pictures: [link], link, shop: shopOf(link), sizes: [] }; }
   if (handle) {
