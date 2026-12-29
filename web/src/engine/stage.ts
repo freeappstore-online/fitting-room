@@ -15,6 +15,8 @@ export type Cloth = { front: Pic; back?: Pic | undefined };
 type View = 'body' | 'face' | 'feet';
 
 const FOV = 24;
+/** The colour of cloth whose picture is missing. */
+const BARE: RGB = [0.0103, 0.0086, 0.0075];
 export class Stage {
   readonly canvas = document.createElement('canvas');
   private r: Drawer; readonly plain: boolean; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(FOV, 1, 10, 3000);
@@ -160,10 +162,14 @@ export class Stage {
     this.hair.set(p.hair, c.hair); this.fig.setScalp(p.hair.scalp, c.hair, c.scalp);
   }
   hasCloth(key: string) { return this.tex.has(key); }
+  /** Clothes that are on already change with it. */
   setCloth(key: string, c: Cloth) {
     this.dropCloth(key);
     const t = (p: Pic) => { const q = picTexture(p); q.generateMipmaps = true; q.minFilter = THREE.LinearMipmapLinearFilter; q.anisotropy = Math.min(4, this.r.capabilities.getMaxAnisotropy()); return q; };
     this.tex.set(key, { front: t(c.front), ...(c.back ? { back: t(c.back) } : {}) });
+    const now = this.tex.get(key)!; let on = false;
+    for (const m of this.worn.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]) if (m.userData.key === key) { const map = (m.userData.back && now.back) || now.front; m.material.map = map; m.material.color.set(0xffffff); m.material.needsUpdate = true; m.userData.plain = clothPainter(map, BARE); on = true; }
+    if (on) this.draw();
   }
   dropCloth(key: string) { const t = this.tex.get(key); t?.front.dispose(); t?.back?.dispose(); this.tex.delete(key); }
   private clear(g: THREE.Group) { for (const m of [...g.children] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>[]) { m.geometry.dispose(); m.material.dispose(); g.remove(m); } }
@@ -174,17 +180,17 @@ export class Stage {
     this.fig.setBand(L.covers, bottoms); this.fig.setPose(L.Q, L.eyes as [V3, V3], this.eyeSize, M); this.fig.setHidden(L.hidden, L.hiddenBasics);
     this.hair.mesh.matrix.set(R[0]!, R[1]!, R[2]!, R[3]!, R[4]!, R[5]!, R[6]!, R[7]!, R[8]!, R[9]!, R[10]!, R[11]!, 0, 0, 0, 1); this.hair.mesh.matrixWorldNeedsUpdate = true;
     this.clear(this.worn); this.clear(this.shoes);
-    const add = (to: THREE.Group, c: { pos: Float32Array; nor: Float32Array; uv: Float32Array }, tri: number[], map: THREE.Texture | null, rough: number) => {
+    const add = (to: THREE.Group, c: { pos: Float32Array; nor: Float32Array; uv: Float32Array }, tri: number[], map: THREE.Texture | null, rough: number, of?: { key: string; back: boolean }) => {
       if (!tri.length) return;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(c.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(c.nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2)); g.setIndex(tri);
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map, roughness: rough, side: THREE.DoubleSide, ...(map ? {} : { color: 0x1a1715 }) }));
-      m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.plain = clothPainter(map, [0.0103, 0.0086, 0.0075]); to.add(m);
+      m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.plain = clothPainter(map, BARE); Object.assign(m.userData, of); to.add(m);
     };
     for (const c of L.clothes) {
       const t = this.tex.get(key(c.id)), a: number[] = [], b: number[] = [];
       for (let i = 0; i < c.tri.length; i += 3) { const v = [c.tri[i]!, c.tri[i + 1]!, c.tri[i + 2]!]; if (v.every((q) => c.hide[q])) continue; (c.back[v[0]!] ? b : a).push(...v); }
-      add(this.worn, c, a, t?.front ?? null, 0.9); add(this.worn, c, b, t?.back ?? t?.front ?? null, 0.9);
+      const k = key(c.id); add(this.worn, c, a, t?.front ?? null, 0.9, { key: k, back: false }); add(this.worn, c, b, t?.back ?? t?.front ?? null, 0.9, { key: k, back: true });
     }
     const s = L.shoes;
     if (s) { const a: number[] = [], b: number[] = []; for (let i = 0; i < s.tri.length; i += 3) { const v = [s.tri[i]!, s.tri[i + 1]!, s.tri[i + 2]!]; (s.sole[v[0]!] === 2 ? b : a).push(...v); } add(this.shoes, s, a, this.tex.get(key(s.id))?.front ?? null, 0.6); add(this.shoes, s, b, null, 0.9); }

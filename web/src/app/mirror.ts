@@ -2,7 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { FacePhoto } from '../engine/facephoto';
 import type { Left, ShoeShape } from '../engine/outfit';
-import type { RGB } from '../engine/pixels';
+import type { Pic, RGB } from '../engine/pixels';
 import type { Stage } from '../engine/stage';
 import { ask, boot, life } from './engine';
 import { find, get, listen, open, picture } from './data';
@@ -29,6 +29,10 @@ export const EYES = ['58,38,26', '96,64,36', '110,104,58', '74,104,74', '86,124,
 
 let faceKey = '', facePhoto: FacePhoto | undefined, personKey = '', running = false, again = false, started = false;
 const key = (i: Item) => `${i.id}@${i.rev}`;
+/** Which pictures of an item the 3D view has, by item. */
+const skins = new Map<string, number>();
+/** Shows other pictures of an item right away, without keeping them. */
+export function live(it: Item, c: { front: Pic; back: Pic }) { const s = m.stage; if (s?.hasCloth(key(it))) { s.setCloth(key(it), c); skins.set(key(it), -1); } }
 
 async function person(stage: Stage, me: Me) {
   const pk = JSON.stringify([life(), me.gender, me.muscle, me.height, me.weight, me.chest, me.waist, me.hips, me.inseam, me.photo, me.faceRev, me.hair, me.hairColour, me.skin, me.eyes]);
@@ -53,18 +57,27 @@ async function person(stage: Stage, me: Me) {
   return true;
 }
 let lookKey = '';
+async function fetchCloth(stage: Stage, it: Item): Promise<boolean> {
+  const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
+  if (!f) return false;
+  stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined }); skins.set(key(it), it.skin ?? 0);
+  return true;
+}
 async function clothes(stage: Stage, force: boolean) {
   const { wears, pose } = get(), r = m.reading; if (!r) return;
   let on = wears.flatMap((w) => { const it = find(w.id); return it ? [{ w, it, t: typeOf(it.type) }] : []; });
   const lk = JSON.stringify([pose, on.map(({ w, it }) => [key(it), w.tucked])]);
-  if (!force && lk === lookKey) return;
+  if (!force && lk === lookKey) {
+    // The shape is the same; only pictures that changed are drawn again.
+    for (const { it } of on) if (stage.hasCloth(key(it)) && skins.get(key(it)) !== (it.skin ?? 0)) await fetchCloth(stage, it);
+    return;
+  }
   const names = on.length ? `Putting on ${on.length === 1 ? on[0]!.it.name : `${on.length} items`}` : 'Standing up';
   set({ busy: names, share: 0.05 });
   const left: Missed[] = [], pics = new Map(on.map(({ it }) => [it.id, key(it)]));
-  for (const { it } of on) if (!stage.hasCloth(key(it))) {
-    const [f, b] = await Promise.all([picture(`${it.id}:front`), picture(`${it.id}:back`)]);
+  for (const { it } of on) if (!stage.hasCloth(key(it)) || skins.get(key(it)) !== (it.skin ?? 0)) {
     // An item without its photo stays off, instead of showing as a black shape.
-    if (f) stage.setCloth(key(it), { front: await picOf(f), back: b && it.back !== 'same' ? await picOf(b) : undefined }); else { left.push({ id: it.id, why: 'photo' }); on = on.filter((x) => x.it.id !== it.id); }
+    if (!await fetchCloth(stage, it)) { left.push({ id: it.id, why: 'photo' }); on = on.filter((x) => x.it.id !== it.id); }
   }
   const shoe = on.find((x) => x.t.kind === 'shoe')?.it;
   const garments = on.flatMap(({ w, it, t }) => (t.kind === 'shoe' ? [] : [{ shape: { id: it.id, kind: t.kind, outline: it.outline, marks: it.marks, w: it.w, h: it.h, cmPerPx: cmPerPx(it, r) }, tucked: !!w.tucked, outer: t.group === 'outer' }]));

@@ -3,6 +3,7 @@ import type { Landmark } from '../engine/face';
 import type { HairStyle } from '../engine/hair';
 import type { Fitting } from '../engine/cloth';
 import type { Kind, Marks, P2 } from '../engine/pattern';
+import type { Shape } from '../engine/blank';
 
 export type Group = 'tops' | 'outer' | 'dresses' | 'bottoms' | 'shoes';
 export type TypeId = 'tee' | 'longsleeve' | 'shirt' | 'jumper' | 'vest' | 'jacket' | 'coat' | 'dress' | 'strapdress' | 'trousers' | 'shorts' | 'skirt' | 'shoes' | 'boots' | 'sandals';
@@ -35,11 +36,14 @@ export type Back = 'plain' | 'same' | 'photo';
 export interface SizeRow { size: string; chest?: [number, number]; waist?: [number, number]; hips?: [number, number]; width?: [number, number] }
 /** Where an item found online came from. */
 export interface From { link?: string | undefined; shop?: string | undefined }
+/** How an item was made from a close-up: the square of the photo is `wide` cm on the real fabric, and one repeat covers `span` of it. */
+export interface Made { way: 'fabric'; wide: number; span: number; turn: number; light: number; shape: Shape }
 export interface Item {
   id: string; name: string; type: TypeId; w: number; h: number; outline: P2[]; marks: Marks; size: Size; back: Back;
   toeLeft?: boolean; heel?: number;
   added: number; worn: string[]; sample?: boolean; rev: number;
   from?: From; sizes?: SizeRow[];
+  made?: Made; /** Goes up when only the pictures change, and the shape stays. */ skin?: number;
 }
 export interface FaceData { lm: Landmark[]; w: number; h: number }
 export interface Me {
@@ -51,6 +55,8 @@ export interface Wear { id: string; tucked?: boolean }
 export interface Outfit { id: string; name: string; wears: Wear[]; at: number; worn: string[]; rev: number }
 export const START: Me = { gender: 0.5, muscle: 0.5, height: 172, hair: 'short', faceRev: 0, set: false };
 
+/** Changes whenever an item has other pictures to show. */
+export const looks = (i: Item) => i.rev * 1000 + ((i.skin ?? 0) % 1000);
 /** Body sizes the engine worked out, cm and kg. */
 export interface Reading { height: number; weight: number; chest: number; waist: number; hips: number; inseam: number; shoulders: number; shoe: number }
 export interface FitNote { id: string; parts: Fitting[]; measured: boolean }

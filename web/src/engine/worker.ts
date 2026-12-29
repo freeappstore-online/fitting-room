@@ -9,7 +9,10 @@ import { growHair, type HairStyle } from './hair';
 import type { V3 } from './math';
 import { Dresser, type ShoeShape, type Wearing } from './outfit';
 import { type Fault, guessMarks, type Kind, makePattern, type Marks, Misfit, type P2, tidy, trace } from './pattern';
+import { type Lay, makeBlank, sew, type Shape, type Sizes } from './blank';
+import { makeTile } from './fabric';
 import { crop, fill, type Pic, pic } from './pixels';
+import { type Swatch, swatch } from './swatches';
 import { guessToeLeft } from './shoes';
 import { unfold } from './unfold';
 import { type Classes, isWorn, wornCut } from './worn';
@@ -91,6 +94,15 @@ const jobs = {
     const mid = 2 * X + W;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const u = Math.min(Math.max(Math.round(mid - i - 1), 0), w - 1), p = (j * w + i) * 4, q = (j * w + u) * 4; for (let k = 0; k < 4; k++) o.data[p + k] = c.data[q + k]!; }
     return o;
+  },
+  /** Turns a close-up of some fabric into a piece that repeats without seams. */
+  fabric({ photo }: { photo: Pic }) { return makeTile(photo); },
+  /** One of the sample fabrics, as if photographed. */
+  swatch({ kind, n }: { kind: Swatch; n: number }) { return swatch(kind, n); },
+  /** Sews a whole garment from a fabric: a ready shape, with a front and a back picture. */
+  make({ kind, shape, wide, loose, sizes, outer, tile, lay, side }: { kind: Kind; shape: Shape; wide: number; loose: 0 | 1 | 2; sizes: Sizes; outer: boolean; tile: Pic; lay: Lay; side: number }) {
+    const b = makeBlank(kind, shape, wide, loose, sizes, outer, side), { front, back } = sew(b, tile, lay);
+    return { front, back, outline: b.outline, marks: b.marks, w: b.w, h: b.h };
   },
   face({ photo, lm }: { photo: Pic; lm: Landmark[] }) { return prepareFace(photo, lm); },
   /** Is a face photo good enough to use? */
