@@ -1,7 +1,7 @@
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useState } from 'react';
 import { useSetting } from '@freeappstore/sdk/ui';
 import { pictureUrl } from '../app/data';
-import type { Item } from '../app/types';
+import { type Item, looks } from '../app/types';
 
 const PATHS = {
   mirror: 'M7 3h10v14a5 5 0 0 1-10 0zM10 7l3-2M9 21h6', hanger: 'M12 8.5V8a2.2 2.2 0 1 0-2.2-2.2M12 8.5 21 15.5c1 .8.5 2.5-.8 2.5H3.8c-1.3 0-1.8-1.7-.8-2.5z', outfits: 'M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z',
@@ -23,6 +23,11 @@ export function Button({ tone = 'plain', icon, children, className = '', ...p }:
 }
 export function IconButton({ icon, label, on, className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; on?: boolean }) {
   return <button type="button" aria-label={label} title={label} {...(on === undefined ? {} : { 'aria-pressed': on })} {...p} className={`inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors disabled:cursor-default disabled:opacity-40 ${on ? 'bg-accent text-paper' : 'text-ink hover:bg-accent-soft'} ${RING} ${className}`}><Icon name={icon} /></button>;
+}
+/** A slider that tells every step of the way what it stands at. `log` spreads small values out. */
+export function Slide({ label, says: say, min, max, step = 1, value, log = false, onMove, ends }: { label: string; says: string; min: number; max: number; step?: number; value: number; log?: boolean; onMove: (v: number) => void; ends?: [string, string] }) {
+  const to = (v: number) => (log ? Math.log(v / min) / Math.log(max / min) * 200 : v), from = (v: number) => (log ? min * (max / min) ** (v / 200) : v);
+  return <label className="block"><span className="flex items-baseline justify-between gap-3"><span className="text-sm font-semibold">{label}</span><span className="text-sm text-muted tabular-nums">{say}</span></span><input type="range" min={to(min)} max={to(max)} step={log ? 1 : step} value={to(value)} aria-valuetext={say} onChange={(e) => onMove(from(Number(e.target.value)))} className="mt-1 h-11 w-full cursor-pointer accent-accent" />{ends && <span className="flex justify-between text-xs text-muted"><span>{ends[0]}</span><span>{ends[1]}</span></span>}</label>;
 }
 /** A row of choices where one is picked. */
 export function Choices<T extends string>({ label, options, value, onPick, wrap = true }: { label: string; options: readonly { id: T; label: string }[]; value: T | undefined; onPick: (v: T) => void; wrap?: boolean }) {
@@ -82,7 +87,7 @@ export function usePicture(key: string | undefined, rev?: number) {
 }
 /** An item cut out of its photo. */
 export function CutOut({ item, className = '' }: { item: Item; className?: string }) {
-  const url = usePicture(`${item.id}:front`, item.rev), id = useId();
+  const url = usePicture(`${item.id}:front`, looks(item)), id = useId();
   return (
     <svg aria-hidden="true" viewBox={`0 0 ${item.w} ${item.h}`} className={className}>
       <defs><clipPath id={id}><polygon points={item.outline.map((p) => p.join(',')).join(' ')} /></clipPath></defs>
