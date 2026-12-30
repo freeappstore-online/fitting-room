@@ -1,7 +1,7 @@
 // Dresses the figure in a whole outfit, inner layers first, and hands back plain arrays to draw.
 import { type BodyData, build, type Fitted, type Pose, POSES, Tape } from './body';
 import { carry, covered, dummy, type Dummy, type Fitting, type Layer, posed, type Posed, pushUp, putOn, settle, type Worn } from './cloth';
-import { buried, inside as within, pressed, under } from './layers';
+import { buried, flat, inside as within, pressed, under } from './layers';
 import { normals as normalsOf, type V3 } from './math';
 import { type Field } from './sdf';
 import { type Limb, limbOf, limbs, type Skin, spread, tucked } from './poke';
@@ -95,7 +95,7 @@ export class Dresser {
     const out = Math.round(spread(this.skin(to), on));
     if (out) { const wide: Pose = { ...pose, arm: Math.min((pose.arm ?? 0) + out, 38) }, wk = JSON.stringify([wide, lift]); to = this.poses.get(wk); if (!to) { to = posed(this.who, wide, [], lift, false); if (this.poses.size > 3) this.poses.clear(); this.poses.set(wk, to); } }
     const skinned = this.skin(to);
-    const Q = to.Q, hidden = new Uint8Array(D.nBody), hiddenBasics = new Uint8Array(D.nTights);
+    const Q = to.Q, hidden = new Uint8Array(D.nBody), sink = new Float32Array(D.nBody), hiddenBasics = new Uint8Array(D.nTights);
     const list = [...clothes].sort((a, b) => rank(a) - rank(b)), total = list.length + 1;
     tick(0, total);
     const F = to.field.copy(), here: Posed = { ...to, field: F };
@@ -121,6 +121,7 @@ export class Dresser {
         // A hem too narrow to go over a high shoe is worn inside it: only the leg holds it, and what the shoe covers isn't drawn.
         const inside = rim && it.shape.kind === 'trousers' && hemGirth(p) < rim.girth * 1.12, at = inside ? to! : here; let s = settle(p, w, at, 60);
         for (let r = 0; r < 2 && sleeves(it.shape) && pushUp(p, w, s.X, skinned.joint); r++) s = settle(p, w, at, 45);
+        if (sleeves(it.shape)) { flat(s.X, p.edge, w.m, skinned.joint('neck01'), at.field); s.N = normalsOf(s.X, w.m.tri); }
         for (const q of s.X) if (!Number.isFinite(q)) { this.worn.delete(k); throw new Error('The cloth came apart.'); }
         return { p, w, inside, ...s };
       });
@@ -129,7 +130,7 @@ export class Dresser {
       if (inside && rim) for (let i = 0; i < hide.length; i++) if (rim.tuck(X, i * 3, to!.field)) hide[i] = 1;
       const mine = new Uint8Array(D.nBody);
       covered(Q, to!.N, D.nBody, X, N, p.edge, mine, 4.4);
-      tucked(skinned, { X, N, edge: p.edge, limb: this.limb(w), sleeves: sleeves(it.shape) }, mine);
+      tucked(skinned, { X, N, edge: p.edge, limb: this.limb(w), sleeves: sleeves(it.shape) }, mine, sink);
       // Under loose cloth too, well away from its edges; an arm in front of a coat is left alone.
       const loose = under(Q, to!.N, D.nBody, X, N, p.edge, 7), basicsUnder = under(tights, tightsN, D.nTights, X, N, p.edge, 7);
       for (let i = 0; i < mine.length; i++) { if (loose[i] && this.bodyLimb[i] !== 1 && this.bodyLimb[i] !== 2) mine[i] = 1; if (mine[i]) hidden[i] = 1; }
@@ -144,9 +145,10 @@ export class Dresser {
       if (n < list.length - 1) { const l: Layer = { ...(it.shape.kind === 'top' ? pressed(X, N, p.edge, Q, to!.N, D.nBody) : { pos: X, nor: N }), inflate: 0.35 }; F.addSurface(l.pos, l.nor, 0, X.length / 3, 2, 1.7, l.inflate); }
       tick(n + 1, total);
     });
-    const J = D.nBody + D.nTights + 2 * D.bones.length;
+    const J = D.nBody + D.nTights + 2 * D.bones.length, seen = Q.slice();
+    for (let i = 0; i < sink.length; i++) if (sink[i]) for (let c = 0; c < 3; c++) seen[i * 3 + c] = Q[i * 3 + c]! - to.N[i * 3 + c]! * sink[i]!;
     return {
-      left, Q, eyes: [tape.at(Q, J), tape.at(Q, J + 1)], head: to.M[D.bones.indexOf('head')]!, hidden, hiddenBasics, shoes: drawnShoe,
+      left, Q: seen, eyes: [tape.at(Q, J), tape.at(Q, J + 1)], head: to.M[D.bones.indexOf('head')]!, hidden, hiddenBasics, shoes: drawnShoe,
       covers: clothes.some((c) => done.some((d) => d.id === c.shape.id) && c.shape.kind !== 'trousers' && c.shape.kind !== 'skirt'), tall: lift + drop,
       clothes: done.map(({ p, w, X, N, hide, id }) => {
         const n = p.draw.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), h = new Float32Array(n);
