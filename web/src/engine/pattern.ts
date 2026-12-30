@@ -350,7 +350,7 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
         // The front neckline dips to its mark; the photo's own top edge is the back neckline.
         const l = line[0]!, r = line[line.length - 1]!, m = marks.neckF!, c: P2[] = [];
         const dip = (m[1] - (l[1] + r[1]) / 2), mx = m[0];
-        for (let i = 0; i <= 24; i++) { const t = i / 24, x = t < 0.5 ? l[0] + (mx - l[0]) * 2 * t : mx + (r[0] - mx) * (2 * t - 1), u = Math.abs(2 * t - 1); c.push([x, l[1] + (r[1] - l[1]) * t + dip * (1 - u ** 2.4)]); }
+        for (let i = 0; i <= 24; i++) { const t = i / 24, x = t < 0.5 ? l[0] + (mx - l[0]) * 2 * t : mx + (r[0] - mx) * (2 * t - 1), u = Math.abs(2 * t - 1); c.push([x, l[1] + (r[1] - l[1]) * t + dip * (1 - u ** (marks.neckV ? 1.2 : 2.4))]); }
         front = along(c, gap / cmPerPx);
       }
       for (const q of front.slice(1, -1)) F.push({ id: addP(cm(q), 1, slv), q });
