@@ -28,7 +28,7 @@ const line = (at: P2[], w: number, h: number) => at.map(([x, y]) => `${x * w},${
 
 export function Parts({ go, again, where }: { go: Go; again?: string | undefined; where: ReactNode }) {
   const old = useData().items.find((i) => i.id === again), [picked, setType] = useState<TypeId>(), type = picked ?? (old && typeOf(old.type).kind !== 'shoe' ? old.type : undefined), kind = type && typeOf(type).kind;
-  const [pics, setPics] = useState<Partial<Record<Slot, Pic>>>({}), [arm, setArm] = useState<Arm>('fabric'), [beside, setBeside] = useState<P2[] | null>(null), [slot, setSlot] = useState<Slot | null>(null), [busy, setBusy] = useState(''), [looking, setLooking] = useState(false), [bad, setBad] = useState(''), turn = useRef(0), practice = useRef(false);
+  const [pics, setPics] = useState<Partial<Record<Slot, Pic>>>({}), [arm, setArm] = useState<Arm>('fabric'), [beside, setBeside] = useState<P2[] | null>(null), [slot, setSlot] = useState<Slot | null>(null), [busy, setBusy] = useState(''), [looking, setLooking] = useState(false), [lost, setLost] = useState(false), [bad, setBad] = useState(''), turn = useRef(0), practice = useRef(false);
   const sleeves = !!type && !!optionsOf(type)?.sleeve, some = !!pics.body || !!pics.sleeve || !!pics.rear;
   useEffect(() => (some ? pwa?.addBusyGuard(() => true) : undefined), [some]);
   useEffect(() => { window.scrollTo(0, 0); }, [slot]);
@@ -39,11 +39,11 @@ export function Parts({ go, again, where }: { go: Go; again?: string | undefined
   const open = (s: Slot, f: File) => run('Opening the photo', async () => { const c = await openPhoto(f, 1400); if (s === 'body') practice.current = false; take(s, c); });
   const take = (s: Slot, photo: HTMLCanvasElement) => {
     const me = ++turn.current;
-    setPics((p) => ({ ...p, [s]: { photo, at: usualCorners(type!, s) } })); if (s === 'body') setBeside(null); setSlot(s); setLooking(true);
+    setPics((p) => ({ ...p, [s]: { photo, at: usualCorners(type!, s) } })); if (s === 'body') setBeside(null); setSlot(s); setLooking(true); setLost(false);
     // The first guess comes a moment later, and only where nobody has moved a corner yet.
     void guessCorners(photo, type!, s).then((g) => {
       if (turn.current !== me) return;
-      setLooking(false);
+      setLooking(false); setLost(!g.body || !fits(g.body));
       if (g.body && fits(g.body)) setPics((p) => ({ ...p, [s]: { photo, at: g.body! } }));
       if (s === 'body' && g.sleeve && fits(g.sleeve)) { setBeside(g.sleeve); setArm((a) => (a === 'fabric' ? 'body' : a)); }
     });
@@ -61,6 +61,7 @@ export function Parts({ go, again, where }: { go: Go; again?: string | undefined
         <p className="mb-3 text-sm">Put each corner just inside the edge of the cloth. {slot === 'sleeve' ? 'One sleeve is enough, the other one is its mirror image.' : kind === 'top' || kind === 'dress' ? 'Leave the sleeves outside the lines. The collar can stick out at the top.' : ''}</p>
         <Corners photo={shown.photo} at={shown.at} names={names} onHold={hold} onMove={(at) => { hold(); set(at); }} />
         {looking && <div role="status" className="flex items-center gap-2 text-sm"><Spinner size={18} />Looking for the corners. You can move them already.</div>}
+        {lost && <div className="mt-3"><Notice>The app couldn’t find the edges in this photo, so the corners are only in their usual places. Drag each one to its spot, or go back and pick Ready-made shape, which needs no corners.</Notice></div>}
         {!right && <div className="mt-3"><Notice>The lines cross or lie on top of each other. Tap a corner to see which one it is.</Notice></div>}
         <Button tone="main" className="mt-4 w-full" disabled={!right} onClick={() => { hold(); setSlot(null); }}>These are right</Button>
         {!shared && <Button tone="quiet" className="mt-2" onClick={() => { hold(); setPics((p) => { const n = { ...p }; delete n[slot]; return n; }); if (slot === 'body') setBeside(null); setSlot(null); }}>Use another photo</Button>}
