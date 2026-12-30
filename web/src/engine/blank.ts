@@ -98,7 +98,10 @@ export function makeBlank(kind: Kind, s: Shape, wide: number, loose: Loose, z: S
     if (neck === 'high') { lines.push({ at: Array.from({ length: 13 }, (_, i): P2 => { const u = i / 6 - 1; return [u * (nw + 0.4), 4.6 * (1 - u * u) + 1.6]; }), w: 0.35, dark: 0.4, side: 1 }, { at: [[-nw - 0.5, 1], [0, 1.8], [nw + 0.5, 1]], w: 0.35, dark: 0.35, side: 2 }); }
     if (neck === 'collar') {
       const tip: P2 = [nw + (outer ? 2.5 : 0.6), deep + (outer ? 8 : 6)], leaf: P2[] = [[nw + 0.6, -1], tip, [1.2, deep + 1]];
-      both({ at: [[nw + 1.6, 0.6], tip, [0.9, deep + 0.8]], w: 0.5, dark: 0.5, side: 1 }); dark.push(leaf, leaf.map(other));
+      // The leaves lie on top: a little lighter, with a soft shadow under their edge and a row of stitches inside it.
+      const rim: P2[] = [[nw + 1.6, 0.6], tip, [0.9, deep + 0.8]], q = (d: number) => rim.map(([x, y]): P2 => [x + d * 0.5, y + d]);
+      for (const [d, w, dk] of [[1, 2.2, 0.08], [0.5, 1.2, 0.13], [0, 0.35, 0.42]] as const) both({ at: q(d), w, dark: dk, side: 1 });
+      both({ at: [[nw + 0.9, 0.8], [tip[0] - 0.75, tip[1] - 1.1], [1.3, deep + 0.1]], w: 0.18, dark: 0.35, side: 1, stitch: true }); folds.push({ at: leaf, turn: 12 }, { at: leaf.map(other), turn: -12 });
       lines.push({ at: [[-nw - 1, 2.2], [0, 3.6], [nw + 1, 2.2]], w: 0.45, dark: 0.45, side: 2 });
     }
     if (lapel) {
@@ -154,8 +157,9 @@ export function place(p: Paint, x: number, y: number): { u: number; v: number; a
 }
 /** How the fabric lies on the garment: its real width in cm, its turn in degrees and how light it is. */
 export interface Lay { cm: number; turn: number; light: number }
-/** Paints the front and the back of a shape in a fabric. `sleeve` is a second fabric for the sleeves. */
-export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: Lay }): { front: Pic; back: Pic } {
+/** Paints the front and the back of a shape in a fabric. `sleeve` is a second fabric for the sleeves. `print` may
+ *  change each dot of the cloth, before the seams, ribs and buttons go on. */
+export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: Lay }, print?: (o: Uint8ClampedArray, i: number, z: { u: number; v: number; arm: boolean }, back: boolean) => void): { front: Pic; back: Pic } {
   const { paint: p, cm, w, h } = b;
   // The tile is first brought to the size it will have on the garment, so fine patterns don't shimmer.
   const ready = (t: Pic, l: Lay) => { const W = Math.max(2, Math.min(Math.round(l.cm / cm), t.width * 2)), H = Math.max(2, Math.round((W * t.height) / t.width)), a = (l.turn * Math.PI) / 180; return { t: W < t.width ? crop(t, 0, 0, t.width, t.height, W, H) : t, k: l.cm, r: (l.cm * t.height) / t.width, c: Math.cos(a), s: Math.sin(a), g: l.light }; };
@@ -168,7 +172,7 @@ export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: La
       const T = f.t, tx = (((u * f.c + v * f.s) / f.k) % 1 + 1) % 1 * T.width, ty = (((-u * f.s + v * f.c) / f.r) % 1 + 1) % 1 * T.height;
       const a = Math.floor(tx - 0.5), c = Math.floor(ty - 0.5), fx = tx - 0.5 - a, fy = ty - 0.5 - c, a0 = (a + T.width) % T.width, a1 = (a + 1) % T.width, c0 = ((c + T.height) % T.height) * T.width, c1 = ((c + 1) % T.height) * T.width, D = T.data;
       for (let n = 0; n < 3; n++) o.data[q + n] = ((D[(c0 + a0) * 4 + n]! * (1 - fx) + D[(c0 + a1) * 4 + n]! * fx) * (1 - fy) + (D[(c1 + a0) * 4 + n]! * (1 - fx) + D[(c1 + a1) * 4 + n]! * fx) * fy) * f.g;
-      o.data[q + 3] = 255;
+      o.data[q + 3] = 255; print?.(o.data, q, z, back);
     }
     const shade = (i: number, k: number) => { for (let n = 0; n < 3; n++) o.data[i + n] = o.data[i + n]! * k; };
     for (const r of p.ribs) { const m = fill(r.map(at), w, h), a = r[0]!, z = r[1]!, l = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, d: P2 = [(z[0] - a[0]) / l, (z[1] - a[1]) / l]; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (m[j * w + i]) shade((j * w + i) * 4, 0.86 + 0.1 * Math.sin((((p.x0 + i * cm) * d[0] + (p.y0 + j * cm) * d[1]) * Math.PI * 2) / 0.9)); }
@@ -193,7 +197,9 @@ export function stroke(o: Pic, at: P2[], l: Line, cm: number) {
       const s = (run + t * L) * cm, i = (y * o.width + x) * 4;
       if (l.stitch && s % 0.55 > 0.36) continue;
       if (l.metal) { const c = d * cm < 0.42 ? (s % 0.36 < 0.2 ? 196 : 96) : -1; for (let q = 0; q < 3; q++) o.data[i + q] = c < 0 ? o.data[i + q]! * (1 - k * 0.5) : c; continue; }
-      for (let q = 0; q < 3; q++) o.data[i + q] = o.data[i + q]! * (1 - k * l.dark) + (o.data[i + q]! < 40 ? k * l.dark * 34 : 0);
+      // On nearly black cloth a line shows lighter, on any other darker.
+      const lift = Math.max(o.data[i]!, o.data[i + 1]!, o.data[i + 2]!) < 40 ? k * l.dark * 34 : 0;
+      for (let q = 0; q < 3; q++) o.data[i + q] = o.data[i + q]! * (1 - k * l.dark) + lift;
     }
     run += L;
   }
