@@ -9,8 +9,9 @@ import { growHair, type HairStyle } from './hair';
 import type { V3 } from './math';
 import { Dresser, type ShoeShape, type Wearing } from './outfit';
 import { type Fault, guessMarks, type Kind, makePattern, type Marks, Misfit, type P2, tidy, trace } from './pattern';
-import { type Lay, type Long, makeBlank, sew, type Shape, type Sizes, type Sleeve } from './blank';
-import { makeTile } from './fabric';
+import { type Lay, type Long, type Loose, makeBlank, sew, type Shape, type Sizes, type Sleeve } from './blank';
+import { makeTile, tileOf } from './fabric';
+import { bestSwath, type Found, findItem, type Mask, placed } from './find';
 import { assemble, likeliest, type Part, type Parts, type Quad } from './parts';
 import { seat, seatSleeve, seatWorn } from './seats';
 import { crop, fill, type Pic, pic } from './pixels';
@@ -38,7 +39,7 @@ const sewable = (kind: Kind, w: number, h: number) => (outline: P2[], m: Marks) 
   const [a, b] = kind === 'trousers' || kind === 'skirt' ? [m.waistL, m.waistR] : [m.pitL, m.pitR];
   try { makePattern(kind, outline, m, w, h, (kind === 'trousers' || kind === 'skirt' ? 40 : 52) / Math.max(a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0, 8)); return true; } catch { return false; }
 };
-interface Sewing { kind: Kind; shape: Shape; wide: number; loose: 0 | 1 | 2; sizes: Sizes; outer: boolean }
+interface Sewing { kind: Kind; shape: Shape; wide: number; loose: Loose; sizes: Sizes; outer: boolean }
 const blankOf = (o: Sewing, side: number) => makeBlank(o.kind, o.shape, o.wide, o.loose, o.sizes, o.outer, side);
 const jobs = {
   async boot({ base }: { base: string }) {
@@ -108,7 +109,7 @@ const jobs = {
     return o;
   },
   /** Turns a close-up of some fabric into a piece that repeats without seams. */
-  fabric({ photo }: { photo: Pic }) { return makeTile(photo); },
+  fabric({ photo, creased }: { photo: Pic; /** From a whole garment, not a close-up. */ creased?: boolean | undefined }) { return creased ? tileOf(photo) : makeTile(photo); },
   /** One of the sample fabrics, as if photographed. */
   swatch({ kind, n }: { kind: Swatch; n: number }) { return swatch(kind, n); },
   /** Sews a whole garment from a fabric: a ready shape, with a front and a back picture. */
@@ -131,6 +132,21 @@ const jobs = {
     const m = isWorn(classes, points) ? wornCut(photo, classes, points, kind) : null;
     return m && seatWorn(readPose(points.map(([x, y]): P2 => [x * m.w, y * m.h])), m, kind);
   },
+  /** Finds the item of this kind for a ready-made shape: its outline, a clean square of its cloth and, where they show, where its parts are. `wide` is how wide it is, in cm. */
+  find({ photo, firsts, kind, wide, open, wearer }: { photo: Pic; firsts: Mask[]; kind: Kind; wide: number; open: boolean; wearer?: { points: P2[]; classes: Classes } | undefined }) {
+    const cut = wearer && isWorn(wearer.classes, wearer.points) ? wornCut(photo, wearer.classes, wearer.points, kind) : null;
+    let f: Found | null = findItem(photo, cut ? [cut] : firsts, kind), q: { body: P2[]; sleeve: P2[] | null } | null = null;
+    if (cut && f) {
+      // On somebody, the outline comes from where their body is; hanging arms make it unlike any laid-out shape.
+      const d = new Float32Array(f.w * f.h); let n = 0; for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (cut.data[Math.min(cut.h - 1, Math.floor(((y + 0.5) * cut.h) / f.h)) * cut.w + Math.min(cut.w - 1, Math.floor(((x + 0.5) * cut.w) / f.w))]! > 0.5) { d[y * f.w + x] = 1; n++; }
+      f = { ...f, data: d, sure: n > f.w * f.h * 0.03 ? 0.75 : 0 }; q = seatWorn(readPose(wearer!.points.map(([x, y]): P2 => [x * cut.w, y * cut.h])), cut, kind);
+    } else if (f) q = seat(f, kind);
+    if (!f) return null;
+    const cloth = bestSwath(photo, f, kind, wide, open);
+    return { mask: f, sure: f.sure, cloth, fabric: cloth && crop(photo, cloth.x, cloth.y, cloth.size, cloth.size, Math.min(768, Math.round(cloth.size)), Math.min(768, Math.round(cloth.size))), print: placed(photo, f), parts: q };
+  },
+  /** A photo in which the item's own colours run on past its edge, so that nothing around it gets onto the shape. */
+  spill({ photo, mask }: { photo: Pic; mask: Mask }) { const w = photo.width, h = photo.height, m = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = mask.data[Math.min(mask.h - 1, Math.floor(((y + 0.5) * mask.h) / h)) * mask.w + Math.min(mask.w - 1, Math.floor(((x + 0.5) * mask.w) / w))]!; return bleed(photo, m); },
   face({ photo, lm }: { photo: Pic; lm: Landmark[] }) { return prepareFace(photo, lm); },
   /** Is a face photo good enough to use? */
   check({ lm, w, h }: { lm: Landmark[]; w: number; h: number }) {
