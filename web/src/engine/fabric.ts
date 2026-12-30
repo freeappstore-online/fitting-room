@@ -107,6 +107,14 @@ function again(p: Pic, down: boolean): { x: number; y: number; ok: boolean } {
   if (ok) for (const r of [3, 1]) { const cx = X, cy = Y; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) { const q = apart(p, cx + i * r, cy + j * r, 5) + (Math.abs(down ? cx + i * r : cy + j * r) / k) * 0.4; if (q < e) { e = q; X = cx + i * r; Y = cy + j * r; } } }
   return { x: X, y: Y, ok };
 }
+/** Whether a piece of cloth has a pattern of its own, 0..1. Creases are soft and faint next to the edges of a print, a stripe or a check. */
+function patterned(p: Pic): number {
+  const n = 48, s = crop(p, 0, 0, p.width, p.height, n, n), L = Float32Array.from({ length: n * n }, (_, i) => Math.log(light(s, i * 4) + 0.01)), far = blur(L, n, n, 5, 1), all: number[] = []; let e = 0;
+  for (let i = 0; i < n * n; i++) e += (L[i]! - far[i]!) ** 2;
+  for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const i = y * n + x; all.push(Math.hypot(L[i + 1]! - L[i]!, L[i + n]! - L[i]!)); }
+  const d = Math.sqrt(e / (n * n)), g = all.sort((a, b) => a - b)[Math.floor(all.length * 0.95)]!, up = (v: number, a: number, b: number) => Math.min(Math.max((v - a) / (b - a), 0), 1);
+  return Math.max(up(d, 0.3, 0.35), up(d, 0.12, 0.18) * up(g / Math.max(d, 0.01), 3, 3.3));
+}
 /** Smooths folds and creases out of a fabric of one colour; a fabric with a pattern is left as it is. */
 function uncrease(p: Pic): Pic {
   const n = 64, s = crop(p, 0, 0, p.width, p.height, n, n), L: number[] = [], C: number[][] = [[], []], each = [0, 1, 2].map((c) => Float32Array.from({ length: n * n }, (_, i) => Math.log(lin(s.data[i * 4 + c]!) + 0.01)));
@@ -154,9 +162,9 @@ function wrapX(p: Pic, W: number): Pic {
 const flip = (p: Pic): Pic => { const o = pic(p.height, p.width); for (let y = 0; y < p.height; y++) for (let x = 0; x < p.width; x++) for (let k = 0; k < 4; k++) o.data[(x * p.height + y) * 4 + k] = p.data[(y * p.width + x) * 4 + k]!; return o; };
 
 /** Makes a piece that repeats without seams out of a square photo of fabric. */
-export function makeTile(photo: Pic): Tile {
+export function makeTile(photo: Pic, smooth = true): Tile {
   const lit = evenLight(photo), deg = tilt(lit), set = Math.abs(deg) > 0.2 ? straight(lit, deg) : lit, n = set.width;
-  const A = again(set, false), B = again(set, true), p = A.ok && B.ok ? set : uncrease(set);
+  const A = again(set, false), B = again(set, true), p = (A.ok && B.ok) || !smooth ? set : uncrease(set);
   // One repeat, plus an overlap to join it in. The two moves need not be quite square to each other.
   const W = Math.round(Math.hypot(A.x, A.y)), H = Math.round(Math.hypot(B.x, B.y));
   const room = Math.min(0.22, (n - Math.abs(B.x) - A.x) / A.x - 0.01, (n - Math.abs(A.y) - B.y) / B.y - 0.01), over = Math.max(6, Math.floor(Math.min(W, H) * Math.max(room, 0.03)));
@@ -166,13 +174,20 @@ export function makeTile(photo: Pic): Tile {
   return { tile, span: W / photo.width, turned: deg, repeats: A.ok && B.ok };
 }
 
-/** A tile from a piece of a whole garment. Such a piece has creases, which would come back like a pattern, so they are taken out where the cloth has no pattern of its own. */
-export function tileOf(p: Pic): Tile { const t = makeTile(p); return t.repeats ? t : makeTile(calm(p)); }
-function calm(p: Pic): Pic {
-  const w = p.width, h = p.height, n = w * h, r = Math.max(2, Math.round(Math.min(w, h) / 30)), o = pic(w, h);
+/** A tile from a piece of a whole garment. Such a piece has creases, which would come back like a pattern, so they are taken out where the cloth has no pattern of its own. `plain` says which it is; left out, the cloth itself tells. */
+export function tileOf(p: Pic, plain?: boolean): Tile & { plain: boolean } {
+  const has = plain === undefined ? patterned(p) : plain ? 0 : 1; if (has >= 1) return { ...makeTile(p, false), plain: false };
+  const t = makeTile(p); return t.repeats && plain === undefined ? { ...t, plain: false } : { ...makeTile(calm(p, 1 - has)), plain: has < 0.5 };
+}
+function calm(p: Pic, much: number): Pic {
+  const w = p.width, h = p.height, n = w * h, r = Math.max(2, Math.round(Math.min(w, h) / 40)), o = pic(w, h);
   const log = [0, 1, 2].map((c) => Float32Array.from({ length: n }, (_, i) => Math.log(lin(p.data[i * 4 + c]!) + 0.008))), soft = log.map((a) => blur(a, w, h, r, 2)), mean = soft.map((a) => a.reduce((x, y) => x + y, 0) / n);
-  // Big patches of clearly different light are two cloths or a print after all.
-  const sd = Math.sqrt(soft[1]!.reduce((x, y) => x + (y - mean[1]!) ** 2, 0) / n), much = 0.95 * Math.min(Math.max((0.85 - sd) / 0.2, 0), 1);
-  for (let i = 0; i < n; i++) { for (let c = 0; c < 3; c++) { const v = log[c]![i]!, m = soft[c]![i]!; o.data[i * 4 + c] = toByte(Math.min(1, Math.max(0, Math.exp(v + (mean[c]! - m) * much - Math.min(Math.max(v - m, -0.5), 0.5) * 0.3 * much) - 0.008))); } o.data[i * 4 + 3] = 255; }
+  // What is left is the weave, and the sharp part of a crease. The weave is about as strong everywhere, so what is stronger in one place is a crease.
+  const fine = Float32Array.from({ length: n }, (_, i) => 0.3 * (log[0]![i]! - soft[0]![i]!) + 0.59 * (log[1]![i]! - soft[1]![i]!) + 0.11 * (log[2]![i]! - soft[2]![i]!)), strong = blur(fine.map((v) => v * v), w, h, r, 2).map((v) => Math.sqrt(Math.max(v, 0))), weave = Math.max([...strong.filter((_, i) => i % 7 === 0)].sort((a, b) => a - b)[Math.floor(n / 7 * 0.3)] ?? 0, 0.004);
+  for (let i = 0; i < n; i++) {
+    const k = 1 - much * (1 - 0.85 * Math.min(1, weave / Math.max(strong[i]!, 1e-6)) ** 1.15), top = weave * 2.6;
+    for (let c = 0; c < 3; c++) { const v = log[c]![i]!, m = soft[c]![i]!, d = (v - m) * k, f = much > 0.5 ? Math.min(Math.max(d, -top), top) : d; o.data[i * 4 + c] = toByte(Math.min(1, Math.max(0, Math.exp(m + (mean[c]! - m) * much + f) - 0.008))); }
+    o.data[i * 4 + 3] = 255;
+  }
   return o;
 }
