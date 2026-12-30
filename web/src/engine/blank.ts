@@ -174,7 +174,7 @@ export function sew(b: Blank, tile: Pic, lay: Lay, sleeve?: { tile: Pic; lay: La
     for (const r of p.ribs) { const m = fill(r.map(at), w, h), a = r[0]!, z = r[1]!, l = Math.hypot(z[0] - a[0], z[1] - a[1]) || 1, d: P2 = [(z[0] - a[0]) / l, (z[1] - a[1]) / l]; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (m[j * w + i]) shade((j * w + i) * 4, 0.86 + 0.1 * Math.sin((((p.x0 + i * cm) * d[0] + (p.y0 + j * cm) * d[1]) * Math.PI * 2) / 0.9)); }
     if (!back) for (const r of p.dark) { const m = fill(r.map(at), w, h); for (let i = 0; i < w * h; i++) if (m[i]) shade(i * 4, 0.93); }
     if (!back) for (const g of over) for (let i = 0; i < w * h; i++) if (g.m[i]) shade(i * 4, 1.04);
-    if (!back && p.gap) { const m = fill(p.gap.map(at), w, h); for (let i = 0; i < w * h; i++) if (m[i]) shade(i * 4, 0.16); }
+    if (!back && p.gap) { const m = fill(p.gap.map(at), w, h); for (let i = 0; i < w * h; i++) if (m[i]) shade(i * 4, 0.42); }
     for (const l of p.lines) if (!l.side || (l.side === 2) === back) stroke(o, l.at.map(at), l, cm);
     if (!back) for (const q of p.dots) button(o, at(q), (p.outer || p.kind === 'trousers' ? 1.05 : 0.6) / cm);
     if (!back) for (const q of p.pins) button(o, at(q.at), q.r / cm, true);
