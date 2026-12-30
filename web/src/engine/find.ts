@@ -1,6 +1,6 @@
 // Finds one piece of clothing of a known kind in a photo. The recognition tool gives several first answers, asked at
 // different spots; a wrong one usually has a second garment, a hanger or a bit of bed in it. The photo is then split into
-// patches of one colour, and patches are taken off or put on as long as the shape gets more like that kind of garment.
+// patches of one colour, and patches are taken off or put on as long as the shape gets more like that kind of garment, and its left more like its right.
 import { makeBlank, type Shape } from './blank';
 import { lab } from './colourcut';
 import type { Kind } from './pattern';
@@ -69,6 +69,27 @@ function solid(on: Uint8Array, w: number, h: number): Uint8Array {
   for (const g of gaps) if (g.length < best.length * 0.01 && !g.some((i) => i % w === 0 || i % w === w - 1 || i < w || i >= n - w)) for (const i of g) o[i] = 1;
   return o;
 }
+/** How one-sided the colours of a shape are, 0..1. Clothes are the same left and right; with a second garment beside them they aren't. */
+export function lopsided(on: Uint8Array, L: Float32Array, w: number, h: number): number {
+  let x0 = w, x1 = 0, y0 = h, y1 = 0; for (let i = 0; i < w * h; i++) if (on[i]) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const B = 16, c = new Float64Array(B * B * 4); let bad = 0, all = 0; if (x1 - x0 < B || y1 - y0 < B) return 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (!on[i]) continue; const b = (Math.floor(((y - y0) * B) / (y1 - y0 + 1)) * B + Math.floor(((x - x0) * B) / (x1 - x0 + 1))) * 4; for (let k = 0; k < 3; k++) c[b + k]! += L[i * 3 + k]!; c[b + 3]!++; }
+  const least = ((x1 - x0) * (y1 - y0)) / (B * B) / 2.5;
+  for (let j = 0; j < B; j++) for (let i = 0; i < B / 2; i++) {
+    const a = (j * B + i) * 4; if (c[a + 3]! < least) continue; let near = 1e9;
+    // A print or a fold that sits a little off is no sign of anything: the most alike of the cells around the mirrored one counts.
+    for (let v = Math.max(0, j - 1); v <= Math.min(B - 1, j + 1); v++) for (let u = B - 2 - i; u <= Math.min(B - 1, B - i); u++) { const b = (v * B + u) * 4; if (c[b + 3]! >= least) near = Math.min(near, Math.hypot(((c[a]! / c[a + 3]!) - c[b]! / c[b + 3]!) * 0.5, c[a + 1]! / c[a + 3]! - c[b + 1]! / c[b + 3]!, c[a + 2]! / c[a + 3]! - c[b + 2]! / c[b + 3]!)); }
+    if (near < 1e9) { all++; bad += Math.min(1, Math.max(0, near - 5) / 9); }
+  }
+  return all ? bad / all : 0;
+}
+/** The photo without its small detail: what each spot looks like from further off, and in the first number also how busy it is. */
+function blurred(L: Float32Array, w: number, h: number, r: number, busy: number): Float32Array {
+  const o = new Float32Array(L.length), W = w + 1, S = new Float64Array(W * (h + 1) * 4);
+  for (let y = 0; y < h; y++) { const q = [0, 0, 0, 0]; for (let x = 0; x < w; x++) { const i = (y * w + x) * 3, t = ((y + 1) * W + x + 1) * 4; q[0]! += L[i]!; q[1]! += L[i + 1]!; q[2]! += L[i + 2]!; q[3]! += L[i]! ** 2; for (let k = 0; k < 4; k++) S[t + k] = S[t + k - W * 4]! + q[k]!; } }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const a = Math.max(0, x - r), b = Math.min(w, x + r + 1), c = Math.max(0, y - r), d = Math.min(h, y + r + 1), n = (b - a) * (d - c), g = (k: number) => (S[(d * W + b) * 4 + k]! - S[(c * W + b) * 4 + k]! - S[(d * W + a) * 4 + k]! + S[(c * W + a) * 4 + k]!) / n, m = g(0); o[(y * w + x) * 3] = m * 0.7 + busy * Math.sqrt(Math.max(0, g(3) - m * m)); o[(y * w + x) * 3 + 1] = g(1); o[(y * w + x) * 3 + 2] = g(2); }
+  return o;
+}
 const same = (a: Uint8Array, b: Uint8Array) => { let x = 0, y = 0; for (let i = 0; i < a.length; i++) { x += a[i]! & b[i]!; y += a[i]! | b[i]!; } return y ? x / y : 0; };
 
 /** The item of this kind, from the photo and the first answers about it. Null when there is nothing to go by. */
@@ -77,25 +98,27 @@ export function findItem(photo: Pic, firsts: Mask[], kind: Kind): Found | null {
   const at = (m: Mask) => { const o = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + x] = m.data[Math.min(m.h - 1, Math.floor(((y + 0.5) * m.h) / h)) * m.w + Math.min(m.w - 1, Math.floor(((x + 0.5) * m.w) / w))]! > 0.5 ? 1 : 0; return solid(o, w, h); };
   const all = firsts.map(at).filter((m) => { const c = m.reduce((a, b) => a + b, 0); return c > n * 0.03 && c < n * 0.97; }); if (!all.length) return null;
   const rim = (m: Uint8Array) => { let c = 0; for (let x = 0; x < w; x++) c += m[x]! + m[n - 1 - x]!; for (let y = 0; y < h; y++) c += m[y * w]! + m[y * w + w - 1]!; return c / (2 * (w + h)); };
-  const score = (m: Uint8Array) => likeness(m, w, h, kind) - 0.35 * rim(m), agree = all.map((a) => all.reduce((s, b) => s + same(a, b), 0) / all.length);
+  const score = (m: Uint8Array) => likeness(m, w, h, kind) - 0.35 * rim(m) - 0.3 * lopsided(m, L, w, h), agree = all.map((a) => all.reduce((s, b) => s + same(a, b), 0) / all.length);
   const order = all.map((m, i) => ({ m, s: score(m) + 0.4 * agree[i]! })).sort((a, b) => b.s - a.s), starts: Uint8Array[] = [];
   for (const o of order) if (starts.length < 3 && !starts.some((m) => same(m, o.m) > 0.93)) starts.push(o.m);
-  const { of, size } = patches(L, w, h), any = new Uint8Array(n); for (const m of all) for (let i = 0; i < n; i++) any[i]! |= m[i]!;
+  const far = blurred(L, w, h, 5, 1.5), sets = [{ ...patches(L, w, h), P: L, gap: 2, least: 13 }, { ...patches(far, w, h, 7), P: far, gap: 5, least: 9 }], any = new Uint8Array(n); for (const m of all) for (let i = 0; i < n; i++) any[i]! |= m[i]!;
   let best: { m: Uint8Array; s: number; total: number } | null = null;
   starts.forEach((first) => {
     let m = first, s = score(m); const total0 = 0.4 * (agree[all.indexOf(first)] ?? 0);
     for (let turn = 0; turn < 14; turn++) {
-      // What each patch has on the item, and what of it could still join.
-      const inn = new Map<number, number>(), out = new Map<number, number>(); let area = 0;
-      for (let i = 0; i < n; i++) { if (m[i]) { area++; inn.set(of[i]!, (inn.get(of[i]!) ?? 0) + 1); } else if (any[i]) out.set(of[i]!, (out.get(of[i]!) ?? 0) + 1); }
-      let next: { m: Uint8Array; s: number } | null = null;
+      // What each patch has on the item, and what of it could still join. Once by colour, and once from further off, where a print or stripes are one patch.
+      let next: { m: Uint8Array; s: number } | null = null; let area = 0; for (let i = 0; i < n; i++) area += m[i]!;
+      for (const { of, size, P, gap, least } of sets) {
+      const inn = new Map<number, number>(), out = new Map<number, number>();
+      for (let i = 0; i < n; i++) { if (m[i]) { inn.set(of[i]!, (inn.get(of[i]!) ?? 0) + 1); } else if (any[i]) out.set(of[i]!, (out.get(of[i]!) ?? 0) + 1); }
       const attempt = (k: number, on: 0 | 1) => {
         // A new edge may only run where the colours really change: shade and folds are no edge.
-        let far = 0, c0 = 0; const t = m.slice(); for (let i = 0; i < n; i++) if (of[i] === k && (on ? any[i] : 1)) t[i] = on;
-        for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) { const i = y * w + x; if (of[i] !== k || t[i] === m[i]) continue; for (const j of [i - 1, i + 1, i - w, i + w]) if (of[j] !== k && m[j]) { const a = i + (i - j) * 2, b = j + (j - i) * 2; far += Math.hypot(L[a * 3]! - L[b * 3]!, L[a * 3 + 1]! - L[b * 3 + 1]!, L[a * 3 + 2]! - L[b * 3 + 2]!); c0++; } }
-        if (c0 && (on ? 0 : 1) && far / c0 < 13) return; const c = solid(t, w, h), v = score(c); if (v > s + 0.01 && (!next || v > next.s)) next = { m: c, s: v }; };
+        let diff = 0, c0 = 0; const t = m.slice(); for (let i = 0; i < n; i++) if (of[i] === k && (on ? any[i] : 1)) t[i] = on;
+        for (let y = gap + 1; y < h - gap - 1; y++) for (let x = gap + 1; x < w - gap - 1; x++) { const i = y * w + x; if (of[i] !== k || t[i] === m[i]) continue; for (const j of [i - 1, i + 1, i - w, i + w]) if (of[j] !== k && m[j]) { const a = i + (i - j) * gap, b = j + (j - i) * gap; diff += Math.hypot(P[a * 3]! - P[b * 3]!, P[a * 3 + 1]! - P[b * 3 + 1]!, P[a * 3 + 2]! - P[b * 3 + 2]!); c0++; } }
+        if (c0 && (on ? 0 : 1) && diff / c0 < least) return; const c = solid(t, w, h), v = score(c); if (v > s + 0.01 && (!next || v > next.s)) next = { m: c, s: v }; };
       for (const [k, c] of inn) if (c > area * 0.006 && c < area * 0.5) attempt(k, 0);
       for (const [k, c] of out) if (c > area * 0.006 && c > size[k]! * 0.3) attempt(k, 1);
+      }
       if (!next) break; ({ m, s } = next as { m: Uint8Array; s: number });
     }
     if (!best || s + total0 > best.total) best = { m, s, total: s + total0 };
