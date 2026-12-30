@@ -1,18 +1,19 @@
 // A garment put together from photos of its parts: one of the body, one of a sleeve and, if there is one,
 // one of the back. Four points on each photo say where the part is. The rest is a ready shape, so nothing
 // has to lie flat or be cut out, and what is behind the garment at its edges is painted over with cloth.
-import { type Blank, type Long, neckPower, type Paint, place, type Shape, type Sleeve, stroke } from './blank';
+import { type Blank, type Lay, type Long, neckPower, type Paint, place, type Shape, type Sleeve, stroke } from './blank';
 import { cost, lab, mix, type Mix } from './colourcut';
 import { tileOf } from './fabric';
 import { clamp } from './math';
 import { fill, lin, crop, type Pic, pic, toByte } from './pixels';
 import type { P2 } from './pattern';
+import { onShape, type Piece } from './placing';
 
 /** Four points on a photo. Body: both shoulders, then both ends of the hem. Sleeve: shoulder, armpit, then the cuff's far and near edge. */
 export type Quad = [P2, P2, P2, P2];
 export interface Part { photo: Pic; at: Quad }
 /** `sleeve` null: the sleeves get the body's fabric. */
-export interface Parts { body: Part; sleeve: Part | null; rear: Part | null; match: boolean; light: number }
+export interface Parts { body: Part; sleeve: Part | null; rear: Part | null; match: boolean; light: number; /** The item's cloth, for a photo that was put on a ready-made shape: see placing.ts. */ cloth?: { tile: Pic; lay: Lay } | null }
 
 /** Do the four points go round once, without crossing? A corner may be pushed in a little. */
 export function sound(q: P2[]): boolean {
@@ -47,8 +48,6 @@ const lie = (p: Paint, q: P2): P2 => { const [d, e] = p.axis!, P = p.shoulder![1
 /** Length over width of a part, as its photo or the shape has it. */
 export const ratio = (q: P2[]) => { const d = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]), mid = (a: P2, b: P2): P2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return d(mid(q[0]!, q[1]!), mid(q[2]!, q[3]!)) / Math.max((d(q[0]!, q[1]!) + d(q[2]!, q[3]!)) / 2, 1e-6); };
 
-/** A straightened piece of cloth: a picture whose dots are `cm` wide, from (x0, y0). */
-interface Piece { p: Pic; x0: number; y0: number; cm: number; on: Uint8Array }
 type Tone = { c: [number, number, number]; share: number };
 const dots = (n: number) => new Float32Array(n);
 
@@ -188,7 +187,7 @@ export function assemble(b: Blank, q: Parts): { front: Pic; back: Pic; matched: 
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const z = place(p, p.x0 + (i + 0.5) * cm, p.y0 + (j + 0.5) * cm), n = j * w + i; spots[n] = z; if (!shape[n]) continue; const B = z.arm ? armBox : box, u = z.arm ? Math.abs(z.u) : z.u; B[0] = Math.min(B[0], u - 1); B[1] = Math.min(B[1], z.v - 1); B[2] = Math.max(B[2], u + 1); B[3] = Math.max(B[3], z.v + 1); }
   const mark = (B: typeof box, arm: boolean, side: 0 | 1) => { const W = Math.ceil((B[2] - B[0]) / cm), H = Math.ceil((B[3] - B[1]) / cm), m = new Uint8Array(W * H); for (let n = 0; n < w * h; n++) { const z = spots[n]!; if (!shape[n] || z.arm !== arm) continue; const u = arm ? Math.abs(z.u) : z.u; if (side && deep && !arm && z.v < deep * (1 - (Math.abs(u) / Math.max(neck, 1)) ** neckPower(p.shape))) continue; const i = Math.floor((u - B[0]) / cm), j = Math.floor((z.v - B[1]) / cm); if (i >= 0 && j >= 0 && i < W && j < H) m[j * W + i] = 1; } for (let j = 0; j < H; j++) for (let i = 1; i < W - 1; i++) { const n = j * W + i; if (!m[n] && m[n - 1] && m[n + 1]) m[n] = 1; } return (u: number, v: number) => { const i = Math.floor((u - B[0]) / cm), j = Math.floor((v - B[1]) / cm); return i >= 0 && j >= 0 && i < W && j < H && !!m[j * W + i]; }; };
   const [tl, tr, br, bl] = to.body, legs = p.legs, inner = (u: number, v: number) => { if (legs && v > legs.y - 4 && Math.abs(Math.abs(u) - legs.from) > 4.5) return false; const t = (v - tl[1]) / (bl[1] - tl[1]), l = tl[0] + (bl[0] - tl[0]) * t, r = tr[0] + (br[0] - tr[0]) * t, m = (l + r) / 2; return v > Math.max(deep + 5, tl[1] + 3) && t < 0.88 && Math.abs(u - m) < ((r - l) / 2) * 0.84; };
-  const body = straighten(q.body, to.body, box, cm, mark(box, false, 1), inner), light = read(body); relight(body, light, [1, 1, 1]); if (p.outer) shut(body);
+  const body = straighten(q.body, to.body, box, cm, mark(box, false, 1), inner), light = read(body); relight(body, light, [1, 1, 1]); if (p.outer && !q.cloth) shut(body);
   const rear = q.rear && straighten(q.rear, to.body, [-box[2], box[1], -box[0], box[3]], cm, mark([-box[2], box[1], -box[0], box[3]], false, 0), inner);
   let matched = false;
   const same = (c: Piece) => { const r = read(c), k = q.match ? matching(light.tones, r.tones) : null; if (k) matched = true; relight(c, r, k ?? [1, 1, 1]); };
@@ -198,6 +197,7 @@ export function assemble(b: Blank, q: Parts): { front: Pic; back: Pic; matched: 
     const [s, a, near, far] = to.sleeve, hold = (u: number, v: number) => { const t = (v - (s[1] + a[1]) / 2) / ((near[1] + far[1]) / 2 - (s[1] + a[1]) / 2), l = a[0] + (near[0] - a[0]) * t, r = s[0] + (far[0] - s[0]) * t; return t > 0.12 && t < 0.92 && u > l + (r - l) * 0.16 && u < r - (r - l) * 0.16; };
     if (q.sleeve) { arm = straighten(q.sleeve, to.sleeve, armBox, cm, mark(armBox, true, 0), hold); same(arm); }
   }
+  if (q.cloth) return { ...onShape(b, q.cloth.tile, q.cloth.lay, body, arm), matched };
   if (!rear || (to.sleeve && !arm)) { const c = cleanest(body, light.tones[0]); if (c) { const t = tileOf(c.pic), W = Math.max(2, Math.round((c.cm * t.span) / cm)); lay = { tile: crop(t.tile, 0, 0, t.tile.width, t.tile.height, W, Math.max(2, Math.round((W * t.tile.height) / t.tile.width))), k: cm }; } }
   const paint = (main: Piece | null, back: boolean): Pic => {
     const o = pic(w, h), flip = back ? -1 : 1;
