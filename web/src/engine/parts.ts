@@ -1,9 +1,9 @@
 // A garment put together from photos of its parts: one of the body, one of a sleeve and, if there is one,
 // one of the back. Four points on each photo say where the part is. The rest is a ready shape, so nothing
 // has to lie flat or be cut out, and what is behind the garment at its edges is painted over with cloth.
-import { type Blank, type Long, type Paint, place, type Shape, type Sleeve, stroke } from './blank';
+import { type Blank, type Long, neckPower, type Paint, place, type Shape, type Sleeve, stroke } from './blank';
 import { cost, lab, mix, type Mix } from './colourcut';
-import { makeTile } from './fabric';
+import { tileOf } from './fabric';
 import { clamp } from './math';
 import { fill, lin, crop, type Pic, pic, toByte } from './pixels';
 import type { P2 } from './pattern';
@@ -107,6 +107,20 @@ export function patch(o: Pic, gone: Uint8Array) {
     for (let c = 0; c < 3; c++) o.data[n * 4 + c] = from[m * 4 + c]!;
   }
 }
+/** Closes a jacket that was photographed open: what shows between its two sides is painted over with them. */
+function shut(c: Piece) {
+  const { p, x0, cm } = c, W = p.width, H = p.height, D = p.data, col = (u: number) => clamp(Math.round((u - x0) / cm), 0, W - 1), gone = new Uint8Array(W * H), k = Math.max(1, Math.round(0.4 / cm)); let rows = 0, seen = 0;
+  const mean = (y: number, a: number, b: number) => { const s = [0, 0, 0]; let n = 0; for (let v = Math.max(0, y - k); v <= Math.min(H - 1, y + k); v++) for (let x = a; x < b; x += 2) { n++; for (let t = 0; t < 3; t++) s[t]! += D[(v * W + x) * 4 + t]!; } return s.map((v) => v / Math.max(n, 1)); }, off = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+  for (let y = 0; y < H; y += k) {
+    if (!c.on[y * W + col(0)]) continue; seen++;
+    const l = mean(y, col(-15), col(-10)), r = mean(y, col(10), col(15)); if (off(l, r) > 60) continue;
+    // Only what is unlike both sides counts, and a zip or a row of buttons is too narrow.
+    const odd: number[] = []; for (let x = col(-9); x < col(9); x += k) { const q = mean(y, x, Math.min(x + k, W)); if (off(q, l) > 32 && off(q, r) > 32) odd.push(x); }
+    if (odd.length * k * cm < 1.8) continue; rows++;
+    for (const x of odd) for (let v = Math.max(0, y - k); v < Math.min(H, y + 2 * k); v++) for (let u = Math.max(0, x - 2 * k); u < Math.min(W, x + 3 * k); u++) gone[v * W + u] = 1;
+  }
+  if (rows > seen * 0.12) patch(p, gone);
+}
 /** Main colours of a piece, and how the light falls off across it: brightness that rises steadily is light, not dye. */
 function read(c: Piece): { tones: Tone[]; slope: P2; mid: P2 } {
   const { p, on } = c, W = p.width, ids: number[] = []; for (let n = 0; n < on.length; n += 1) if (on[n]) ids.push(n);
@@ -172,9 +186,9 @@ export function assemble(b: Blank, q: Parts): { front: Pic; back: Pic; matched: 
   // Which dots of the straightened pieces the garment uses, and how big those are.
   const box = [1e9, 1e9, -1e9, -1e9] as [number, number, number, number], armBox = [...box] as typeof box, spots: { u: number; v: number; arm: boolean }[] = new Array(w * h);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const z = place(p, p.x0 + (i + 0.5) * cm, p.y0 + (j + 0.5) * cm), n = j * w + i; spots[n] = z; if (!shape[n]) continue; const B = z.arm ? armBox : box, u = z.arm ? Math.abs(z.u) : z.u; B[0] = Math.min(B[0], u - 1); B[1] = Math.min(B[1], z.v - 1); B[2] = Math.max(B[2], u + 1); B[3] = Math.max(B[3], z.v + 1); }
-  const mark = (B: typeof box, arm: boolean, side: 0 | 1) => { const W = Math.ceil((B[2] - B[0]) / cm), H = Math.ceil((B[3] - B[1]) / cm), m = new Uint8Array(W * H); for (let n = 0; n < w * h; n++) { const z = spots[n]!; if (!shape[n] || z.arm !== arm) continue; const u = arm ? Math.abs(z.u) : z.u; if (side && deep && !arm && z.v < deep * (1 - (Math.abs(u) / Math.max(neck, 1)) ** 2.4)) continue; const i = Math.floor((u - B[0]) / cm), j = Math.floor((z.v - B[1]) / cm); if (i >= 0 && j >= 0 && i < W && j < H) m[j * W + i] = 1; } for (let j = 0; j < H; j++) for (let i = 1; i < W - 1; i++) { const n = j * W + i; if (!m[n] && m[n - 1] && m[n + 1]) m[n] = 1; } return (u: number, v: number) => { const i = Math.floor((u - B[0]) / cm), j = Math.floor((v - B[1]) / cm); return i >= 0 && j >= 0 && i < W && j < H && !!m[j * W + i]; }; };
+  const mark = (B: typeof box, arm: boolean, side: 0 | 1) => { const W = Math.ceil((B[2] - B[0]) / cm), H = Math.ceil((B[3] - B[1]) / cm), m = new Uint8Array(W * H); for (let n = 0; n < w * h; n++) { const z = spots[n]!; if (!shape[n] || z.arm !== arm) continue; const u = arm ? Math.abs(z.u) : z.u; if (side && deep && !arm && z.v < deep * (1 - (Math.abs(u) / Math.max(neck, 1)) ** neckPower(p.shape))) continue; const i = Math.floor((u - B[0]) / cm), j = Math.floor((z.v - B[1]) / cm); if (i >= 0 && j >= 0 && i < W && j < H) m[j * W + i] = 1; } for (let j = 0; j < H; j++) for (let i = 1; i < W - 1; i++) { const n = j * W + i; if (!m[n] && m[n - 1] && m[n + 1]) m[n] = 1; } return (u: number, v: number) => { const i = Math.floor((u - B[0]) / cm), j = Math.floor((v - B[1]) / cm); return i >= 0 && j >= 0 && i < W && j < H && !!m[j * W + i]; }; };
   const [tl, tr, br, bl] = to.body, legs = p.legs, inner = (u: number, v: number) => { if (legs && v > legs.y - 4 && Math.abs(Math.abs(u) - legs.from) > 4.5) return false; const t = (v - tl[1]) / (bl[1] - tl[1]), l = tl[0] + (bl[0] - tl[0]) * t, r = tr[0] + (br[0] - tr[0]) * t, m = (l + r) / 2; return v > Math.max(deep + 5, tl[1] + 3) && t < 0.88 && Math.abs(u - m) < ((r - l) / 2) * 0.84; };
-  const body = straighten(q.body, to.body, box, cm, mark(box, false, 1), inner), light = read(body); relight(body, light, [1, 1, 1]);
+  const body = straighten(q.body, to.body, box, cm, mark(box, false, 1), inner), light = read(body); relight(body, light, [1, 1, 1]); if (p.outer) shut(body);
   const rear = q.rear && straighten(q.rear, to.body, [-box[2], box[1], -box[0], box[3]], cm, mark([-box[2], box[1], -box[0], box[3]], false, 0), inner);
   let matched = false;
   const same = (c: Piece) => { const r = read(c), k = q.match ? matching(light.tones, r.tones) : null; if (k) matched = true; relight(c, r, k ?? [1, 1, 1]); };
@@ -184,7 +198,7 @@ export function assemble(b: Blank, q: Parts): { front: Pic; back: Pic; matched: 
     const [s, a, near, far] = to.sleeve, hold = (u: number, v: number) => { const t = (v - (s[1] + a[1]) / 2) / ((near[1] + far[1]) / 2 - (s[1] + a[1]) / 2), l = a[0] + (near[0] - a[0]) * t, r = s[0] + (far[0] - s[0]) * t; return t > 0.12 && t < 0.92 && u > l + (r - l) * 0.16 && u < r - (r - l) * 0.16; };
     if (q.sleeve) { arm = straighten(q.sleeve, to.sleeve, armBox, cm, mark(armBox, true, 0), hold); same(arm); }
   }
-  if (!rear || (to.sleeve && !arm)) { const c = cleanest(body, light.tones[0]); if (c) { const t = makeTile(c.pic), W = Math.max(2, Math.round((c.cm * t.span) / cm)); lay = { tile: crop(t.tile, 0, 0, t.tile.width, t.tile.height, W, Math.max(2, Math.round((W * t.tile.height) / t.tile.width))), k: cm }; } }
+  if (!rear || (to.sleeve && !arm)) { const c = cleanest(body, light.tones[0]); if (c) { const t = tileOf(c.pic), W = Math.max(2, Math.round((c.cm * t.span) / cm)); lay = { tile: crop(t.tile, 0, 0, t.tile.width, t.tile.height, W, Math.max(2, Math.round((W * t.tile.height) / t.tile.width))), k: cm }; } }
   const paint = (main: Piece | null, back: boolean): Pic => {
     const o = pic(w, h), flip = back ? -1 : 1;
     for (let n = 0; n < w * h; n++) {
