@@ -8,8 +8,9 @@ import { addItem, find, get, keepPicture, picture, putItOn, takeOff, uid, dropSt
 import { ask } from './engine';
 import { live, mirror, start } from './mirror';
 import { canvasFrom, canvasOf, jpeg, picOf, pixels } from './pics';
-import { flatWidth, type Item, type Made, type MadeFabric, type MadeParts, type Size, type Stuff, type TypeId, typeOf } from './types';
+import { type Ease, flatWidth, type Item, type Made, type MadeFabric, type MadeParts, type Size, type Stuff, type TypeId, typeOf } from './types';
 import { cutItem, findWearer } from './cutout';
+import type { Ready } from './ready';
 
 export const SWATCHES: { id: Swatch; label: string; name: string }[] = [
   { id: 'stripes', label: 'Stripes', name: 'Striped' }, { id: 'checks', label: 'Checks', name: 'Checked' }, { id: 'print', label: 'Flowers', name: 'Flowered' }, { id: 'denim', label: 'Denim', name: 'Denim' }, { id: 'tweed', label: 'Tweed', name: 'Tweed' },
@@ -29,11 +30,12 @@ export function optionsOf(type: TypeId): Options | null {
   const sleeve = t.kind === 'top' || t.kind === 'dress' ? { sleeve: SLEEVES } : {};
   if (t.group === 'dresses') return { ...sleeve, long: [{ id: 'short', label: 'Above the knee' }, { id: 'regular', label: 'To the knee' }, { id: 'long', label: 'Midi' }, { id: 'full', label: 'Maxi' }], leg: flare, legName: 'Skirt', neck: NECKS, front: FRONTS };
   const long: Option<Long> = t.group === 'outer' ? [{ id: 'short', label: 'To the waist' }, { id: 'regular', label: 'To the hips' }, { id: 'long', label: 'Mid-thigh' }, { id: 'full', label: 'To the knee' }] : [{ id: 'short', label: 'Cropped' }, { id: 'regular', label: 'Regular' }, { id: 'long', label: 'Long' }];
+  if (type === 'blazer') return { ...sleeve, long };
   return { ...sleeve, long, neck: NECKS, front: FRONTS, ribs: true };
 }
 const SHAPES: Partial<Record<TypeId, Shape>> = {
   tee: { sleeve: 'short', long: 'regular', neck: 'round' }, longsleeve: { sleeve: 'long', long: 'regular', neck: 'round' }, shirt: { sleeve: 'long', long: 'regular', neck: 'collar', front: 'buttons' }, jumper: { sleeve: 'long', long: 'regular', neck: 'round', ribs: true },
-  vest: { long: 'regular', neck: 'round' }, jacket: { sleeve: 'long', long: 'regular', neck: 'collar', front: 'zip' }, coat: { sleeve: 'long', long: 'full', neck: 'collar', front: 'buttons' },
+  vest: { long: 'regular', neck: 'round' }, blazer: { sleeve: 'long', long: 'regular', neck: 'lapel' }, jacket: { sleeve: 'long', long: 'regular', neck: 'collar', front: 'zip' }, coat: { sleeve: 'long', long: 'full', neck: 'collar', front: 'buttons' },
   dress: { sleeve: 'elbow', long: 'regular', neck: 'round', leg: 'straight' }, strapdress: { long: 'regular', neck: 'round', leg: 'straight' }, trousers: { long: 'full', leg: 'straight' }, shorts: { long: 'short', leg: 'straight' }, skirt: { long: 'regular', leg: 'straight' },
 };
 export const shapeOf = (type: TypeId): Shape => ({ ...(SHAPES[type] ?? SHAPES.tee!) });
@@ -49,12 +51,13 @@ export function cleanMade(v: unknown, type: TypeId): Made | undefined {
   const m = v as Partial<Made> | undefined, num = (x: unknown, a: number, b: number, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(Math.max(x, a), b) : d);
   if (!m || typeof m !== 'object' || typeOf(type).kind === 'shoe') return undefined;
   const shape = fitShape(type, m.shape && typeof m.shape === 'object' ? m.shape : {}), light = num(m.light, 0.4, 1.8, 1);
+  const o = m.other && typeof m.other === 'object' && m.other.way !== m.way ? cleanMade({ ...m.other, other: undefined }, type) : undefined;
   if (m.way === 'parts') {
     const quad = (q: unknown): P2[] | null => (Array.isArray(q) && q.length === 4 && q.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && x >= 0 && x <= 1)) && fits(q as P2[]) ? (q as P2[]) : null), part = quad(m.body), arm = m.sleeve && typeof m.sleeve === 'object' ? quad(m.sleeve.at) : null;
-    return part ? { way: 'parts', body: part, sleeve: arm ? { from: m.sleeve!.from === 'body' ? 'body' : 'own', at: arm } : null, rear: quad(m.rear), match: m.match !== false, light, shape } : undefined;
+    return part ? { way: 'parts', body: part, sleeve: arm ? { from: m.sleeve!.from === 'body' ? 'body' : 'own', at: arm } : null, rear: quad(m.rear), match: m.match !== false, light, shape, ...(o?.way === 'fabric' ? { other: o } : {}) } : undefined;
   }
   if (m.way !== 'fabric') return undefined;
-  return { way: 'fabric', wide: num(m.wide, WIDE[0], WIDE[1], 20), span: num(m.span, 0.01, 1, 1), turn: num(m.turn, -90, 90, 0), light, shape };
+  return { way: 'fabric', wide: num(m.wide, WIDE[0], WIDE[1], 20), span: num(m.span, 0.01, 1, 1), turn: num(m.turn, -90, 90, 0), light, shape, ...(o?.way === 'parts' ? { other: o } : {}) };
 }
 /** Can these four corners, 0..1 across and down, be the corners of a part? */
 export const fits = (q: P2[]) => sound(q.map(([x, y]): P2 => [x * 1000, y * 1000]));
@@ -69,7 +72,7 @@ function body() {
 type Spec = Pick<Item, 'type' | 'size'> & { made: Made };
 type Photos = Partial<Record<Stuff, Pic>>;
 function sewing({ type, size, made }: Spec) {
-  const t = typeOf(type), r = body(), loose = size.how === 'measured' ? 1 : ({ snug: 0, regular: 1, loose: 2 } as const)[size.ease];
+  const t = typeOf(type), r = body(), loose = size.how === 'measured' ? 1 : ({ snug: 0, regular: 1, loose: 2, oversized: 3 } as const)[size.ease];
   if (t.kind === 'shoe') throw new Error('Shoes need a photo of the whole shoe.');
   return { kind: t.kind, shape: made.shape, wide: size.how === 'measured' ? size.cm : flatWidth(t, size.ease, r), loose, sizes: { height: r.height, hips: r.hips, inseam: r.inseam, shoulders: r.shoulders }, outer: t.group === 'outer' };
 }
@@ -86,7 +89,11 @@ export function square(photo: HTMLCanvasElement, x: number, y: number, size: num
   const n = Math.min(768, Math.round(size)), c = canvasOf(n, n), g = c.getContext('2d'); if (!g) throw new Error('This browser could not open the picture.');
   g.imageSmoothingQuality = 'high'; g.drawImage(photo, x, y, size, size, 0, 0, n, n); return c;
 }
-const needs = (m: Made): Stuff[] => (m.way === 'fabric' ? ['fabric'] : ['body', ...(m.sleeve?.from === 'own' ? ['sleeve' as const] : []), ...(m.rear ? ['rear' as const] : [])]);
+const uses = (m: Made): Stuff[] => (m.way === 'fabric' ? ['fabric'] : ['body', ...(m.sleeve?.from === 'own' ? ['sleeve' as const] : []), ...(m.rear ? ['rear' as const] : [])]);
+/** The photos that belong to an item, for both ways it can be made. */
+const needs = (m: Made): Stuff[] => [...new Set([...uses(m), ...(m.other ? uses(m.other) : [])])];
+/** The same item with its photo put on the other way. */
+export function swapped(m: Made): Made { if (!m.other) return m; const { other, ...me } = m; return { ...other, shape: m.shape, light: m.light, other: me } as Made; }
 /** The photos of the item that was changed last, so that a slider doesn't open them each time. */
 let kept: { id: string; p: Photos } | null = null;
 async function photosOf(id: string, m: Made): Promise<Photos> {
@@ -97,8 +104,8 @@ async function photosOf(id: string, m: Made): Promise<Photos> {
 }
 const small = (s: string) => s.replace(/^[A-SU-Z]/, (c) => c.toLowerCase());
 /** Makes a new item, or the item `old` again, keeps its photos and puts it on. Gives its id. */
-async function finish(old: Item | undefined, type: TypeId, made: Made, p: Photos, name: string, sample: boolean): Promise<string> {
-  const size: Size = old?.size ?? { how: 'fits', ease: 'regular' }, s = await sewn({ type, size, made }, p, FULL), key = old?.id ?? uid();
+async function finish(old: Item | undefined, type: TypeId, made: Made, p: Photos, name: string, sample: boolean, fit?: Size): Promise<string> {
+  const size: Size = fit ?? old?.size ?? { how: 'fits', ease: 'regular' }, s = await sewn({ type, size, made }, p, FULL), key = old?.id ?? uid();
   const it: Item = { ...(old ?? { name, added: Date.now(), worn: [], ...(sample ? { sample: true } : {}) }), id: key, type, w: s.w, h: s.h, outline: s.outline, marks: s.marks, size, back: 'photo', made, rev: (old?.rev ?? 0) + 1 };
   delete it.toeLeft; delete it.heel;
   for (const k of needs(made)) await keepPicture(`${key}:${k}`, await jpeg(canvasFrom(p[k]!), 0.92));
@@ -120,6 +127,17 @@ export async function makeFrom(fabric: HTMLCanvasElement | Swatch, type: TypeId,
   const word = sample ? SWATCHES.find((x) => x.id === fabric)?.name : undefined;
   return finish(old, type, made, { fabric: tile }, like?.name || (word ? `${word} ${small(typeOf(type).label)}` : fresh(type)), sample);
 }
+/** What was found in a photo, on the ready-made shape that was picked. Gives the item's id. */
+export async function makeReady(r: Ready, type: TypeId, ease: Ease, shape: Partial<Shape>, id?: string, practice = false): Promise<string> {
+  await start();
+  const old = id ? find(id) : undefined, { tile, span } = await ask('fabric', { photo: r.fabric, creased: true }), whole = fitShape(type, shape), p: Photos = { fabric: tile };
+  const cloth: MadeFabric = { way: 'fabric', wide: Math.min(Math.max(Math.round(r.cm * 10) / 10, WIDE[0]), WIDE[1]), span, turn: 0, light: 1, shape: whole }; let made: Made = cloth;
+  if (r.parts && r.photo) {
+    p.body = r.photo; const o = optionsOf(type), arm = o?.sleeve ? r.parts.sleeve : null, spot: MadeParts = { way: 'parts', body: r.parts.body, sleeve: arm && { from: 'body', at: arm }, rear: null, match: true, light: 1, shape: whole };
+    made = r.print ? { ...spot, other: cloth } : { ...cloth, other: spot };
+  }
+  return finish(old, type, made, p, practice ? `Practice ${small(typeOf(type).label)}` : fresh(type), practice, { how: 'fits', ease });
+}
 /** A photo of a part, with its four corners 0..1 across and down. */
 export interface Shot { photo: HTMLCanvasElement; at: P2[] }
 export interface Shots { body: Shot; sleeve: ({ from: 'own' } & Shot) | { from: 'body'; at: P2[] } | null; rear: Shot | null }
@@ -140,7 +158,7 @@ export async function makeParts({ body: front, sleeve, rear }: Shots, type: Type
 export async function guessCorners(photo: HTMLCanvasElement, type: TypeId, part: 'body' | 'sleeve' | 'rear'): Promise<{ body: P2[] | null; sleeve: P2[] | null }> {
   const { kind } = typeOf(type), none = { body: null, sleeve: null }; if (kind === 'shoe') return none;
   try {
-    if (part === 'body') { const f = await findWearer(photo).catch(() => null), s = f && await ask('seatsWorn', { photo: pixels(photo), ...f, kind }); if (s) return s; }
+    if (part === 'body') { const f = await Promise.race([findWearer(photo).catch(() => null), new Promise<null>((ok) => { setTimeout(() => ok(null), 20000); })]), s = f && await ask('seatsWorn', { photo: pixels(photo), ...f, kind }); if (s) return s; }
     return (await ask('seats', { mask: await cutItem(photo), kind: part === 'sleeve' ? 'sleeve' : kind })) ?? none;
   } catch (e) { console.warn(e); return none; }
 }
