@@ -333,7 +333,7 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
   const ox = (O[at[mids[0]!]!]![0] + O[at[mids[1]!]!]![0]) / 2, oy = (O[at[mids[0]!]!]![1] + O[at[mids[1]!]!]![1]) / 2;
   // The photo's left is the wearer's right when the front faces up.
   const cm = (q: P2): P2 => [(q[0] - ox) * cmPerPx, -(q[1] - oy) * cmPerPx];
-  const flat: number[] = [], side: number[] = [], open: P2[] = [];
+  const flat: number[] = [], side: number[] = [], open: { q: P2; s: number }[] = [];
   const seam: number[] = [], addP = (q: P2, s: number, on = 0) => { flat.push(q[0], q[1], 0); side.push(s); seam.push(on); return side.length - 1; };
   const F: { id: number; q: P2 }[] = [], B: { id: number; q: P2 }[] = [];
   const corner = new Map<string, number>();
@@ -355,7 +355,8 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
       }
       for (const q of front.slice(1, -1)) F.push({ id: addP(cm(q), 1, slv), q });
       for (const q of line.slice(1, -1)) B.push({ id: addP(cm(q), -1, slv), q });
-      for (const q of [...front, ...line]) open.push(cm(q));
+      for (const q of front) open.push({ q: cm(q), s: 1 });
+      for (const q of line) open.push({ q: cm(q), s: -1 });
     }
   }
   const draw: number[] = [], uv: number[] = [], back: number[] = [], tri: number[] = [];
@@ -391,7 +392,8 @@ export function makePattern(kind: Kind, outline: P2[], given: Marks, picW: numbe
   // Panels that cover only a little of the cut-out would leave the person looking undressed.
   { let got = 0; for (let i = 0; i < tri.length; i += 3) { const [a, b, c] = [draw[tri[i]!]! * 3, draw[tri[i + 1]!]! * 3, draw[tri[i + 2]!]! * 3]; got += Math.abs((flat[b]! - flat[a]!) * (flat[c + 1]! - flat[a + 1]!) - (flat[b + 1]! - flat[a + 1]!) * (flat[c]! - flat[a]!)) / 2; } if (!(got > Math.abs(area(O)) * cmPerPx ** 2 * 1.2)) throw new Misfit('points'); }
   const N = side.length, edge = new Float32Array(N);
-  for (let i = 0; i < N; i++) { let d = 1e9; for (const q of open) d = Math.min(d, (q[0] - flat[i * 3]!) ** 2 + (q[1] - flat[i * 3 + 1]!) ** 2); edge[i] = Math.sqrt(d); }
+  // A panel has its own edges: a front cut in a deep V leaves the back whole.
+  for (let i = 0; i < N; i++) { let d = 1e9; for (const { q, s } of open) if (s !== -side[i]!) d = Math.min(d, (q[0] - flat[i * 3]!) ** 2 + (q[1] - flat[i * 3 + 1]!) ** 2); edge[i] = Math.sqrt(d); }
   const cms: Record<string, P2> = {};
   for (const k of MARKS[kind]) cms[k] = cm(k === 'neckF' ? marks[k]! : O[at[k]!]!);
   const lines: Record<string, P2[]> = {};

@@ -60,7 +60,7 @@ export function makeBlank(kind: Kind, s: Shape, wide: number, loose: Loose, z: S
   } else {
     const dress = kind === 'dress' || kind === 'strapdress', sleeves = kind === 'top' || kind === 'dress', w2 = wide / 2, neck = s.neck ?? 'round', lapel = neck === 'lapel';
     const nw = { round: 8.6, v: 8.4, collar: 7.8, high: 7.4, lapel: 8.2 }[neck] + (sleeves ? 0 : 1.2), drop = lapel ? 3.7 : 4.4, sh = Math.min(z.shoulders / 2 + [0, 0.8, 3, 6.5][loose]! + (outer ? 1 : 0) + (lapel ? 0.6 : 0), w2 + (sleeves ? 1 : -1.5)), pitY = 23 + (w2 - 25) * 0.55 + (outer ? 1.5 : 0) - (sleeves ? 0 : 2.5);
-    const low = dress ? { short: 88, regular: 102, long: 122, full: 140 }[s.long] * k : outer && s.long === 'full' ? 112 * k : { short: lapel ? 56 : 50, regular: lapel ? 72 : outer ? 67 : 69, long: outer ? 90 : 80, full: 96 }[s.long] * k;
+    const low = dress ? { short: 88, regular: 102, long: 122, full: 140 }[s.long] * k : outer && s.long === 'full' ? 112 * k : { short: lapel ? 56 : 50, regular: lapel ? 75 : outer ? 67 : 69, long: outer ? 90 : 80, full: 96 }[s.long] * k;
     const deep = { round: sleeves ? 8.2 : 12, v: 17, collar: 7, high: 2.2, lapel: Math.min(41 * k, low - 18) }[neck], rise = { round: 0, v: 0, collar: 3.4, high: 5, lapel: 2.6 }[neck];
     const N: P2 = [nw, 0], P: P2 = [w2, pitY], hipW = Math.max(z.hips / 4 + 2.5, w2 - 1);
     top = rise ? [[nw - 0.8, -rise], [0, -rise - 0.3]] : [[nw - 1.5, 1], [0, 1.8]];
