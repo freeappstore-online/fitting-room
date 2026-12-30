@@ -7,7 +7,6 @@ import { Frame, place } from './Frame';
 import { pickEngine } from './start';
 
 host.links = false;
-host.parts = new URL('vision/parts.bin', document.baseURI).href;
 
 const hot = (window as { claude?: { hot?: { data?: unknown; ready?: (f: (d: unknown) => void) => void; snapshot?: (f: () => unknown) => void } } }).claude?.hot;
 let begun = false;

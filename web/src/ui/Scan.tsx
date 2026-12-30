@@ -26,18 +26,20 @@ import type { Go } from './MirrorScreen';
 import { Online, type Web } from './Online';
 import { Parts } from './Parts';
 import { Points } from './Points';
+import { ReadyMade } from './Ready';
 
 type Cut = { front: Pic; outline: P2[]; marks: Marks; back: 'plain' | 'same'; toeLeft: boolean };
 const STEPS = ['Outline', 'Points', 'Details'];
-type Way = 'fabric' | 'parts' | 'whole' | 'online';
+type Way = 'ready' | 'fabric' | 'parts' | 'whole' | 'online';
 const WAYS: { id: Way; label: string; note: string }[] = [
+  { id: 'ready', label: 'Ready-made shape', note: 'Pick a shape and take one photo. The app puts its cloth on the shape. Nothing to mark.' },
   { id: 'fabric', label: 'Just the fabric', note: 'Take a close-up of the material and pick a shape. Nothing to lay flat or cut out.' },
   { id: 'parts', label: 'In parts', note: 'Photograph the body and a sleeve, and mark their corners. It can hang, lie on a bed or be on you.' },
   { id: 'whole', label: 'The whole item', note: 'Lay it flat and photograph all of it. Best for logos, prints in one place, and shoes.' },
   { id: 'online', label: 'Online', note: 'Use a shop’s link or a picture you saved.' },
 ];
 /** The way used last, for adding several things in a row. */
-let lastWay: Way = 'fabric';
+let lastWay: Way = 'ready';
 /** The step before the outline, for pictures from online: what the item is and how the picture shows it. */
 const LOOK = -1;
 const HOW: { id: Shown; label: string }[] = [{ id: 'flat', label: 'Lying flat' }, { id: 'standing', label: 'On its own, but not flat' }, { id: 'worn', label: 'Worn by a person' }];
@@ -46,7 +48,7 @@ function Shot({ photo }: { photo: HTMLCanvasElement }) {
   return <img src={url} alt="The picture you picked" className="mx-auto max-h-[40svh] rounded-2xl" />;
 }
 export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
-  const [way, setWayNow] = useState<Way>(() => { const q = host.query(); return q.has('online') ? 'online' : q.has('for') ? (q.has('parts') ? 'parts' : 'fabric') : lastWay; }), [again] = useState(() => host.query().get('for')), online = way === 'online', setWay = (v: Way) => { lastWay = v; setWayNow(v); }, [web, setWeb] = useState<Web | null>(null), [shown, setShown] = useState<Shown>(), [wearer, setWearer] = useState<Wearer | null>(), [doubt, setDoubt] = useState(''), newest = useRef(0);
+  const [way, setWayNow] = useState<Way>(() => { const q = host.query(); return q.has('online') ? 'online' : q.has('for') ? (q.has('parts') ? 'parts' : q.has('ready') ? 'ready' : 'fabric') : lastWay; }), [again] = useState(() => host.query().get('for')), online = way === 'online', setWay = (v: Way) => { lastWay = v; setWayNow(v); }, [web, setWeb] = useState<Web | null>(null), [shown, setShown] = useState<Shown>(), [wearer, setWearer] = useState<Wearer | null>(), [doubt, setDoubt] = useState(''), newest = useRef(0);
   const toast = useToast(), [type, setType] = useState<TypeId>(), [queue, setQueue] = useState<File[]>([]), [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [shape, setShape] = useState<Shape | null>(null), [cut, setCut] = useState<Cut | null>(null);
   const [step, setStep] = useState(0), [info, setInfo] = useState<Info | null>(null), [back, setBack] = useState<Uint8Array | null>(null), [backBusy, setBackBusy] = useState(''), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), [count, setCount] = useState(0), [practice, setPractice] = useState(false), [turns, setTurns] = useState(0);
   /** With an AI at hand: whether somebody is in the photo (null: this browser can't tell), what the AI saw, and whether its points are in use. */
@@ -191,6 +193,7 @@ export function Scan({ go, app }: { go: Go; app: FreeAppStore }) {
   };
   const t = type && typeOf(type), left = queue.length;
   const where = <div className="mt-1"><Choices label="How to add it" value={way} onPick={(v) => { setWay(v); setBad(''); }} options={WAYS} /><p className="mt-2 text-sm text-muted">{WAYS.find((w) => w.id === way)!.note}</p></div>;
+  if (!photo && way === 'ready') return <ReadyMade go={go} again={again ?? undefined} where={where} onFabric={() => setWay('fabric')} />;
   if (!photo && way === 'fabric') return <Fabric go={go} again={again ?? undefined} where={where} />;
   if (!photo && way === 'parts') return <Parts go={go} again={again ?? undefined} where={where} />;
   if (!photo && online) return <div><PageHeader title="Add clothes" />{where}<Online app={app} onPicture={fromWeb} /></div>;

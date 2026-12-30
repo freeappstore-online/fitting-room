@@ -8,8 +8,6 @@ export interface Host {
   tidy(): void;
   /** Hands a file to the person: a picture goes to the share sheet first, a backup only where downloads don't work. */
   give(b: Blob, name: string, picture: boolean): Promise<void>;
-  /** Where the model that tells clothes from skin is, when it isn't fetched from Google's model store. */
-  parts?: string;
   /** Whether pages and pictures of other sites can be opened from here. */
   links: boolean;
   /** Another way to start the engine. */

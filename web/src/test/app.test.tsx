@@ -27,13 +27,13 @@ it('uses this app id for SDK requests', async () => {
   localStorage.clear();
   expect(seen).toContain('https://api.freeappstore.online/v1/apps/fitting-room/kv/identity-probe');
 });
-it.each([['/', 'Try on your own clothes'], ['/wardrobe', 'Nothing here yet'], ['/outfits', 'No outfits yet'], ['/me', 'Your shape'], ['/me/face', 'Take a selfie'], ['/me/shape', 'From the side'], ['/add', 'Take a close-up'], ['/item/none', 'That item is gone']])('opens %s with nothing saved', async (path, words) => {
+it.each([['/', 'Try on your own clothes'], ['/wardrobe', 'Nothing here yet'], ['/outfits', 'No outfits yet'], ['/me', 'Your shape'], ['/me/face', 'Take a selfie'], ['/me/shape', 'From the side'], ['/add', 'Nothing to mark'], ['/item/none', 'That item is gone']])('opens %s with nothing saved', async (path, words) => {
   const s = await show(path); expect(s.text()).toContain(words); await s.close();
 });
 it('walks from the mirror to a scan and tells each kind of item how to lie', async () => {
   const s = await show('/'); await press(s.host, '3Scan your first piece of clothing');
   expect(window.location.pathname).toBe('/add'); expect(s.text()).not.toContain('Take a photo');
-  expect(s.text()).toContain('Take a close-up'); await press(s.host, 'Trousers'); expect(s.text()).toContain('Photograph the fabric'); expect(s.text()).toContain('Tweed'); expect([...s.host.querySelectorAll('button')].some((b) => b.textContent === 'Boots')).toBe(false);
+  expect(s.text()).toContain('Nothing to mark'); await press(s.host, 'Just the fabric'); await press(s.host, 'Trousers'); expect(s.text()).toContain('Photograph the fabric'); expect(s.text()).toContain('Tweed'); expect([...s.host.querySelectorAll('button')].some((b) => b.textContent === 'Boots')).toBe(false);
   await press(s.host, 'The whole item'); await press(s.host, 'Trousers'); expect(s.text()).toContain('Spread the legs'); expect(s.text()).toContain('Take a photo');
   await press(s.host, 'Boots'); expect(s.text()).toContain('One shoe only'); await press(s.host, 'Back'); expect(window.location.pathname).toBe('/wardrobe'); await s.close();
 });
@@ -101,6 +101,6 @@ it('shows the choices of a made item, and offers to make a scanned one again', a
   for (const w of ['Pattern size', 'Your square is 20 cm wide', 'Direction', 'Sleeves', 'Neck', 'Ribbed']) expect(s.text()).toContain(w);
   expect(d.get().wears.some((w) => w.id === 'm1')).toBe(true);
   await press(s.host, 'Use another fabric'); expect(s.text()).toContain('Make Striped tee again'); await s.close();
-  await d.addItem({ ...tee, id: 'm2', name: 'Bad scan' }, new Uint8Array([1])); const q = await show('/item/m2'); await press(q.host, 'Make it again from its fabric');
+  await d.addItem({ ...tee, id: 'm2', name: 'Bad scan' }, new Uint8Array([1])); const q = await show('/item/m2'); await press(q.host, 'From a close-up of its fabric');
   expect(q.text()).toContain('Make Bad scan again'); expect(q.text()).toContain('Use the photo it has'); await q.close(); await d.removeItem('m1'); await d.removeItem('m2');
 });

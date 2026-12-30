@@ -12,9 +12,9 @@ it('sews every shape that can be chosen, on small, middle and big bodies', () =>
   let n = 0; const bad: string[] = [];
   for (const t of TYPES) {
     const o = optionsOf(t.id); if (!o || t.kind === 'shoe') { expect(t.kind).toBe('shoe'); continue; }
-    for (const [who, ease] of [[0, 'snug'], [0, 'loose'], [1, 'regular'], [2, 'snug'], [2, 'loose']] as const) for (const s of [...o.long.map((x) => fitShape(t.id, { long: x.id })), ...(o.sleeve ?? []).map((x) => fitShape(t.id, { sleeve: x.id })), ...(o.leg ?? []).map((x) => fitShape(t.id, { leg: x.id })), ...(o.neck ?? []).map((x) => fitShape(t.id, { neck: x.id }))]) {
+    for (const [who, ease] of [[0, 'snug'], [0, 'loose'], [1, 'regular'], [2, 'snug'], [2, 'loose'], [1, 'oversized']] as const) for (const s of [...o.long.map((x) => fitShape(t.id, { long: x.id })), ...(o.sleeve ?? []).map((x) => fitShape(t.id, { sleeve: x.id })), ...(o.leg ?? []).map((x) => fitShape(t.id, { leg: x.id })), ...(o.neck ?? []).map((x) => fitShape(t.id, { neck: x.id }))]) {
       const r = people[who]!, wide = flatWidth(t, ease, r);
-      const b = makeBlank(t.kind, s, wide, ({ snug: 0, regular: 1, loose: 2 } as const)[ease], r, t.group === 'outer', 700); n++;
+      const b = makeBlank(t.kind, s, wide, ({ snug: 0, regular: 1, loose: 2, oversized: 3 } as const)[ease], r, t.group === 'outer', 700); n++;
       try { makePattern(t.kind, b.outline, b.marks, b.w, b.h, b.cm); } catch (e) { bad.push(`${t.id} ${JSON.stringify(s)} ${ease} ${r.height}: ${String(e)}`); }
     }
   }

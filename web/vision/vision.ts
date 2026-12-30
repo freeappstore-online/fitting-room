@@ -1,13 +1,10 @@
 // Picture recognition that runs on the phone itself: cutting clothes out of a photo, finding the points of a
-// face, and finding a person's outline. The models come with the app, but for the one that tells clothes from skin:
-// that is downloaded from Google's public model store when first needed. No photo is ever sent anywhere.
+// face, and finding a person's outline. The models come with the app. No photo is ever sent anywhere.
 import { FaceLandmarker, ImageSegmenter, InteractiveSegmenter, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { host } from '../src/app/host';
 
 const at = (p: string) => new URL(`${import.meta.env.BASE_URL}vision/${p}`, document.baseURI).href;
 const files = () => ({ wasmLoaderPath: at('vision_wasm_internal.js'), wasmBinaryPath: at('vision_wasm_internal.wasm') });
 
-const PARTS = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
 let parts: Promise<ImageSegmenter> | undefined;
 let cutter: Promise<InteractiveSegmenter> | undefined, faces: Promise<FaceLandmarker> | undefined, poses: Promise<PoseLandmarker> | undefined;
 /** The library's own words mean nothing to a person, so they go to the console. */
@@ -27,7 +24,7 @@ const makePoses = (outline: boolean) => PoseLandmarker.createFromOptions(files()
 let outlines = true;
 const getPoses = () => once(() => poses, (p) => { poses = p; }, async () => { if (outlines) try { return await makePoses(true); } catch (e) { console.warn(e); outlines = false; } return makePoses(false); });
 
-const getParts = () => once(() => parts, (p) => { parts = p; }, () => ImageSegmenter.createFromOptions(files(), { baseOptions: { modelAssetPath: host.parts ?? PARTS, delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }));
+const getParts = () => once(() => parts, (p) => { parts = p; }, () => ImageSegmenter.createFromOptions(files(), { baseOptions: { modelAssetPath: at('parts.bin'), delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }));
 
 export const warmCutter = () => getCutter().then(() => undefined);
 /** Frees the memory of the photo tools; the next photo loads the one it needs again. */
