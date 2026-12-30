@@ -11,7 +11,7 @@ import { flatWidth, type TypeId, typeOf } from './types';
 export interface Ready {
   /** The square of cloth, and how wide it really is. */ fabric: Pic; cm: number;
   /** The whole item with its colours run on past the edge, and where its body and a sleeve are, 0..1. */ photo: Pic | null; parts: { body: P2[]; sleeve: P2[] | null } | null;
-  /** Something sits in one place on it, like a print or a band. */ print: boolean;
+  /** Something sits in one place on it, like a print or a band. */ print: boolean; /** The cloth is of one colour, so what shows on it is creases. */ plain: boolean;
 }
 export interface Look { mask: { data: Float32Array; w: number; h: number }; /** Whether it looks like that kind of item. */ sure: boolean; /** Null when no clean piece of cloth was big enough. */ ready: Ready | null }
 /** A step that may hang, for example on a slow download, is given up after a while. */
@@ -25,10 +25,10 @@ export async function lookFor(photo: HTMLCanvasElement, type: TypeId, spot?: P2,
   if (!known && !spot) wearer = await within(findWearer(photo).catch((e: unknown) => { console.warn(e); return null; }), 20000);
   if (!known) for (const [x, y] of spot ? [spot] : SPOTS[kind]) firsts.push(await cutAt(photo, x, y));
   const f = await ask('find', { photo: p, firsts, kind, wide, open: t.group === 'outer' || type === 'shirt', wearer: wearer ?? undefined }); if (!f) return null;
-  const { mask, cloth, fabric, parts } = f, sure = !!spot || !!known || f.sure >= SURE;
+  const { mask, cloth, fabric, parts, plain } = f, sure = !!spot || !!known || f.sure >= SURE;
   // A blazer's lapels are part of the shape, so its cloth goes all over.
   const whole = parts && type !== 'blazer' ? await ask('spill', { photo: p, mask }) : null;
-  return { mask, sure, ready: fabric && cloth ? { fabric, cm: cloth.cm, photo: whole, parts: whole && parts, print: f.print } : null };
+  return { mask, sure, ready: fabric && cloth ? { fabric, cm: cloth.cm, photo: whole, parts: whole && parts, print: f.print, plain } : null };
 }
 /** The photo's surroundings as a dark layer, so that only the found item is lit. */
 export function shade(m: Look['mask']): string {

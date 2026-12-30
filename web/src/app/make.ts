@@ -81,7 +81,9 @@ function sewn(q: Spec, p: Photos, side: number) {
   const { made: m } = q, o = sewing(q);
   if (m.way === 'fabric') return ask('make', { ...o, tile: p.fabric!, lay: { cm: m.wide * m.span, turn: m.turn, light: m.light }, side });
   const arm = m.sleeve && (m.sleeve.from === 'body' ? p.body : p.sleeve);
-  return ask('join', { ...o, body: { photo: p.body!, at: m.body as Quad }, sleeve: arm ? { photo: arm, at: m.sleeve!.at as Quad } : null, rear: m.rear && p.rear ? { photo: p.rear, at: m.rear as Quad } : null, match: m.match, light: m.light, side });
+  return ask('join', { ...o, body: { photo: p.body!, at: m.body as Quad }, sleeve: arm ? { photo: arm, at: m.sleeve!.at as Quad } : null, rear: m.rear && p.rear ? { photo: p.rear, at: m.rear as Quad } : null, match: m.match, light: m.light, side,
+    // Found in a photo, for a ready-made shape: the shape is sewn from the item's cloth, and only bands, prints and logos come from the photo.
+    cloth: m.other?.way === 'fabric' && p.fabric ? { tile: p.fabric, lay: { cm: m.other.wide * m.other.span, turn: m.other.turn, light: m.light } } : null });
 }
 const FULL = 1400, QUICK = 640;
 /** The square of a photo as the fabric, at most 768 pixels wide. */
@@ -130,7 +132,7 @@ export async function makeFrom(fabric: HTMLCanvasElement | Swatch, type: TypeId,
 /** What was found in a photo, on the ready-made shape that was picked. Gives the item's id. */
 export async function makeReady(r: Ready, type: TypeId, ease: Ease, shape: Partial<Shape>, id?: string, practice = false): Promise<string> {
   await start();
-  const old = id ? find(id) : undefined, { tile, span } = await ask('fabric', { photo: r.fabric, creased: true }), whole = fitShape(type, shape), p: Photos = { fabric: tile };
+  const old = id ? find(id) : undefined, { tile, span } = await ask('fabric', { photo: r.fabric, creased: true, plain: r.plain }), whole = fitShape(type, shape), p: Photos = { fabric: tile };
   const cloth: MadeFabric = { way: 'fabric', wide: Math.min(Math.max(Math.round(r.cm * 10) / 10, WIDE[0]), WIDE[1]), span, turn: 0, light: 1, shape: whole }; let made: Made = cloth;
   if (r.parts && r.photo) {
     p.body = r.photo; const o = optionsOf(type), arm = o?.sleeve ? r.parts.sleeve : null, spot: MadeParts = { way: 'parts', body: r.parts.body, sleeve: arm && { from: 'body', at: arm }, rear: null, match: true, light: 1, shape: whole };

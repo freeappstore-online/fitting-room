@@ -11,7 +11,7 @@ import { canPractise, practicePhoto } from '../app/samples';
 import { type TypeId, typeOf } from '../app/types';
 import { fill } from '../engine/pixels';
 import { pwa } from '../fas-capabilities/pwa';
-import { Button, Notice, PhotoButton, says } from './bits';
+import { Button, Choices, Notice, PhotoButton, says } from './bits';
 import { TypePicker } from './Details';
 import type { Go } from './MirrorScreen';
 
@@ -66,6 +66,7 @@ export function ReadyMade({ go, again, where, onFabric }: { go: Go; again?: stri
           : !look.ready ? <div className="mt-3"><Notice><p>There is no clean piece of cloth in the lit part that is big enough. Go closer, or take a close-up of the cloth.</p></Notice></div>
             : known.current ? null : <p className="mt-3 text-sm">The lit part goes onto the shape. If that’s not the {low(type)}, tap {it(type)} in the photo.</p>)}
       {trouble}
+      {look?.ready && !busy && <><h2 className="mt-5 text-xl font-bold">What is the cloth like?</h2><div className="mt-2"><Choices label="Cloth" options={[{ id: 'plain', label: 'Plain' }, { id: 'pattern', label: 'Has a pattern' }]} value={look.ready.plain ? 'plain' : 'pattern'} onPick={(v) => setLook((o) => (o?.ready ? { ...o, ready: { ...o.ready, plain: v === 'plain' } } : o))} /></div><p className="mt-1 text-sm">{look.ready.plain ? 'Creases are smoothed out.' : 'The pattern repeats all over.'}</p></>}
       {shapes}
       <Button tone="main" className="mt-5 w-full" disabled={!!busy || !look?.ready} onClick={() => void put()}>{busy === 'Putting it on the shape' ? busy : 'Put it on'}</Button>
       <div className="mt-2 flex flex-wrap gap-2"><Button tone="quiet" disabled={busy === 'Putting it on the shape'} onClick={() => { turn.current++; known.current = undefined; setPhoto(null); setLook(null); setBusy(''); setBad(''); }}>Use another photo</Button><Button tone="quiet" disabled={busy === 'Putting it on the shape'} onClick={onFabric}>Take a close-up of the cloth</Button></div>

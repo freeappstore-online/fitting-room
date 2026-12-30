@@ -109,7 +109,7 @@ const jobs = {
     return o;
   },
   /** Turns a close-up of some fabric into a piece that repeats without seams. */
-  fabric({ photo, creased }: { photo: Pic; /** From a whole garment, not a close-up. */ creased?: boolean | undefined }) { return creased ? tileOf(photo) : makeTile(photo); },
+  fabric({ photo, creased, plain }: { photo: Pic; /** From a whole garment, not a close-up. */ creased?: boolean | undefined; /** Of one colour, or with a pattern of its own. */ plain?: boolean | undefined }) { return creased ? tileOf(photo, plain) : makeTile(photo); },
   /** One of the sample fabrics, as if photographed. */
   swatch({ kind, n }: { kind: Swatch; n: number }) { return swatch(kind, n); },
   /** Sews a whole garment from a fabric: a ready shape, with a front and a back picture. */
@@ -118,9 +118,9 @@ const jobs = {
     return { front, back, outline: b.outline, marks: b.marks, w: b.w, h: b.h };
   },
   /** The same from photos of the parts. The corners are 0..1 across and down their photo. */
-  join({ body, sleeve, rear, match, light, side, ...o }: Sewing & Parts & { side: number }) {
+  join({ body, sleeve, rear, match, light, cloth, side, ...o }: Sewing & Parts & { side: number }) {
     const b = blankOf(o, side), full = (p: Part | null) => p && { photo: p.photo, at: p.at.map(([x, y]): P2 => [x * p.photo.width, y * p.photo.height]) as Quad };
-    const { front, back } = assemble(b, { body: full(body)!, sleeve: full(sleeve), rear: full(rear), match, light });
+    const { front, back } = assemble(b, { body: full(body)!, sleeve: full(sleeve), rear: full(rear), match, light, cloth: cloth ?? null });
     return { front, back, outline: b.outline, marks: b.marks, w: b.w, h: b.h };
   },
   /** Which length and sleeves the photographed parts probably have. The corners are in pixels. */
@@ -143,7 +143,9 @@ const jobs = {
     } else if (f) q = seat(f, kind);
     if (!f) return null;
     const cloth = bestSwath(photo, f, kind, wide, open);
-    return { mask: f, sure: f.sure, cloth, fabric: cloth && crop(photo, cloth.x, cloth.y, cloth.size, cloth.size, Math.min(768, Math.round(cloth.size)), Math.min(768, Math.round(cloth.size))), print: placed(photo, f), parts: q };
+    const n = cloth ? Math.min(768, Math.round(cloth.size)) : 0, fabric = cloth && crop(photo, cloth.x, cloth.y, cloth.size, cloth.size, n, n), plain = !fabric || tileOf(fabric).plain;
+    // Cloth with a pattern goes all over at first: what is in one place on it is mostly the pattern.
+    return { mask: f, sure: f.sure, cloth, fabric, plain, print: plain && placed(photo, f), parts: q };
   },
   /** A photo in which the item's own colours run on past its edge, so that nothing around it gets onto the shape. */
   spill({ photo, mask }: { photo: Pic; mask: Mask }) { const w = photo.width, h = photo.height, m = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = mask.data[Math.min(mask.h - 1, Math.floor(((y + 0.5) * mask.h) / h)) * mask.w + Math.min(mask.w - 1, Math.floor(((x + 0.5) * mask.w) / w))]!; return bleed(photo, m); },
