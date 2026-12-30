@@ -17,8 +17,9 @@ export function limbOf(n: number, per: number, i: ArrayLike<number>, k: ArrayLik
 export interface Cloth { X: Float32Array; N: Float32Array; edge: Float32Array; limb: Uint8Array; sleeves: boolean }
 export interface Skin { count: number; Q: Float32Array; N: Float32Array; limb: Uint8Array; joint: (bone: string) => ArrayLike<number> }
 
-/** Hides skin that a garment covers: an arm inside its sleeve, and any part that comes out through cloth worn on that same part. A hand that only rests on a coat stays. */
-export function tucked(b: Skin, c: Cloth, hidden: Uint8Array) {
+/** Hides skin that a garment covers: an arm inside its sleeve, and any part that comes out through cloth worn on that same part. A hand that only rests on a coat stays.
+ *  Skin that comes out just inside a neckline or hem isn't hidden, since it can be seen from above: `sink` gets how far it has to go in, cm. */
+export function tucked(b: Skin, c: Cloth, hidden: Uint8Array, sink?: Float32Array) {
   const { Q, N } = b, C = 3, bins = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (Math.floor(x / C) + 90) * 65536 + (Math.floor(y / C) + 90) * 256 + Math.floor(z / C) + 90;
   for (let i = 0; i < c.edge.length; i++) { const k = key(c.X[i * 3]!, c.X[i * 3 + 1]!, c.X[i * 3 + 2]!), l = bins.get(k); if (l) l.push(i); else bins.set(k, [i]); }
   const ends = c.sleeves ? (['L', 'R'] as const).map((s, h) => {
@@ -50,14 +51,17 @@ export function tucked(b: Skin, c: Cloth, hidden: Uint8Array) {
       if (in_ > 4 && round(x, y, z, p, q, r, limb)) { hidden[i] = 1; continue; }
       if (in_ < 0.4) continue;
     }
-    let best = 8, at = -1;
+    let best = 8, at = -1, off = 0;
     for (let a = -1; a <= 1; a++) for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) for (const j of bins.get(key(x + a * C, y + e * C, z + f * C)) ?? []) {
       if ((c.limb[j]! === 1 || c.limb[j]! === 2 || limb === 1 || limb === 2) && c.limb[j] !== limb) continue;
       const nx = c.N[j * 3]!, ny = c.N[j * 3 + 1]!, nz = c.N[j * 3 + 2]!; if (nx * p + ny * q + nz * r < 0.2) continue;
       const u = x - c.X[j * 3]!, v = y - c.X[j * 3 + 1]!, w = z - c.X[j * 3 + 2]!, h = u * nx + v * ny + w * nz; if (h < -0.25 || h > 2) continue;
-      const s = u * u + v * v + w * w - h * h; if (s < best) { best = s; at = j; }
+      const s = u * u + v * v + w * w - h * h; if (s < best) { best = s; at = j; off = h; }
     }
-    if (at >= 0 && c.edge[at]! > (end ? 0.4 : 0.9)) hidden[i] = 1;
+    if (at < 0) continue;
+    const from = c.edge[at]!;
+    if (from <= (end ? 0.4 : 0.9)) continue;
+    if (end || !sink || from > 4) hidden[i] = 1; else sink[i] = Math.max(sink[i]!, off + 0.3, 0);
   }
 }
 

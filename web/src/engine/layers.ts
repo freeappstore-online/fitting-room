@@ -72,3 +72,28 @@ export function inside(X: Float32Array, N: Float32Array, top: Float32Array, dirs
     if (d < 0 && l > 0.05) for (let c = 0; c < 3; c++) X[a + c] = X[a + c]! - (g[c]! * Math.max(d, -k)) / l;
   }
 }
+/** Lays cloth flat round the neck, where too much of it would fold over a T-shirt's edge or a full chest and tear up a collar's lines. Its pattern keeps its shape, and the rim is only evened along itself. */
+export function flat(X: Float32Array, edge: Float32Array, m: { e: Uint16Array; r: Float32Array; tri: Uint16Array }, neck: ArrayLike<number>, body: { at(x: number, y: number, z: number, g: Float64Array): number }, r = 24, rounds = 14) {
+  const n = X.length / 3, k = new Float32Array(n), g = new Float64Array(3), rim = (i: number) => edge[i]! < 0.05, key = (a: number, b: number) => Math.min(a, b) * 65536 + Math.max(a, b);
+  for (let i = 0; i < n; i++) k[i] = 0.6 * smooth(r, r * 0.6, Math.hypot(X[i * 3]! - neck[0]!, X[i * 3 + 1]! - neck[1]!, X[i * 3 + 2]! - neck[2]!));
+  // How much each neighbour counts comes from the flat pattern, so cloth that lies well already stays as it is.
+  const long = new Map<number, number>(), W = new Map<number, number>();
+  for (let l = 0; l < m.r.length; l++) long.set(key(m.e[l * 2]!, m.e[l * 2 + 1]!), m.r[l]!);
+  for (let t = 0; t < m.tri.length; t += 3) for (let q = 0; q < 3; q++) {
+    const a = m.tri[t + q]!, b = m.tri[t + ((q + 1) % 3)]!, o = m.tri[t + ((q + 2) % 3)]!, x = long.get(key(a, b)), y = long.get(key(b, o)), z = long.get(key(o, a)); if (!x || !y || !z) continue;
+    const h = (x + y + z) / 2, area = Math.sqrt(Math.max(h * (h - x) * (h - y) * (h - z), 1e-6)); W.set(key(a, b), (W.get(key(a, b)) ?? 0) + (y * y + z * z - x * x) / (8 * area));
+  }
+  const near: [a: number, b: number, w: number][] = [], S = new Float32Array(X.length), sum = new Float32Array(n), c = new Uint8Array(n);
+  for (let l = 0; l < m.r.length; l++) for (const [a, b] of [[m.e[l * 2]!, m.e[l * 2 + 1]!], [m.e[l * 2 + 1]!, m.e[l * 2]!]] as const) {
+    if (!k[a] || (rim(a) && !rim(b))) continue; const w = rim(a) ? 1 / Math.max(m.r[l]!, 0.05) : Math.max(W.get(key(a, b)) ?? 0, 0.02); near.push([a, b, w]); sum[a] = sum[a]! + w; c[a]!++;
+  }
+  for (let q = 0; q < rounds; q++) {
+    S.fill(0); for (const [a, b, w] of near) for (let d = 0; d < 3; d++) S[a * 3 + d] = S[a * 3 + d]! + (X[b * 3 + d]! * w) / sum[a]!;
+    for (let i = 0; i < n; i++) {
+      if (c[i]! < 2) continue; const a = i * 3;
+      for (let d = 0; d < 3; d++) X[a + d] = X[a + d]! + (S[a + d]! - X[a + d]!) * k[i]!;
+      const h = body.at(X[a]!, X[a + 1]!, X[a + 2]!, g) - 0.35, t = Math.hypot(g[0]!, g[1]!, g[2]!);
+      if (h < 0 && t > 0.05) for (let d = 0; d < 3; d++) X[a + d] = X[a + d]! - (g[d]! * h) / t;
+    }
+  }
+}
