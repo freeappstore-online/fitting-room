@@ -24,7 +24,7 @@ const WORDS: Record<string, string> = {
 };
 const list = (k: Kind) => MARKS[k].map((m) => `${m}: ${WORDS[m]}`).join('; ');
 const POINTS = `Points by kind of item. Left and right are as seen in the picture once the item is upright, not the wearer's.
-- With sleeves (tee, longsleeve, shirt, jumper, jacket, coat, dress): ${list('top')}.
+- With sleeves (tee, longsleeve, shirt, jumper, blazer, jacket, coat, dress): ${list('top')}.
 - Without sleeves (vest, strapdress): ${list('sleeveless')}.
 - trousers, shorts: ${list('trousers')}.
 - skirt: ${list('skirt')}.`;

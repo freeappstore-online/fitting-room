@@ -23,7 +23,7 @@ const KINDS: [RegExp, TypeId][] = [
   [/\b(sandals?|flip.?flops?|sliders?|espadrilles?)\b/, 'sandals'], [/\bboots?\b(?!.?cut)/, 'boots'], [/\b(shoes?|trainers?|sneakers?|loafers?|heels|pumps|brogues|oxfords|ballerinas?|ballet flats|mules)\b/, 'shoes'],
   [/\b(sleeveless|strappy|slip|cami|halter|sun)\b.*\bdress\b|\bsundress\b|\bpinafore\b/, 'strapdress'], [/\b(dress(es)?|gown)\b(?! (shirt|trousers|pants))/, 'dress'],
   [/\b(shorts|bermudas?)\b/, 'shorts'], [/\b(skirt|skort)\b/, 'skirt'], [/\b(trousers|jeans|pants|chinos?|leggings|joggers|slacks|culottes)\b/, 'trousers'],
-  [/\b(coat|parka|trench|overcoat)\b/, 'coat'], [/\b(jacket|blazer|gilet|anorak|windbreaker|bomber)\b/, 'jacket'], [/\b(tank|vest|camisole|cami|sleeveless|singlet)\b/, 'vest'],
+  [/\b(coat|parka|trench|overcoat)\b/, 'coat'], [/\bblazer\b/, 'blazer'], [/\b(jacket|gilet|anorak|windbreaker|bomber)\b/, 'jacket'], [/\b(tank|vest|camisole|cami|sleeveless|singlet)\b/, 'vest'],
   [/\b(jumper|sweater|sweatshirt|hoodie|hoody|cardigan|pullover|fleece|knitwear)\b/, 'jumper'], [/\blong.?sleeved?\b.*\b(tee|t.?shirt|top)\b|\b(tee|t.?shirt|top)\b.*\blong.?sleeved?\b/, 'longsleeve'], [/\b(t.?shirts?|tee|polo)\b/, 'tee'], [/\b(shirt|blouse)\b/, 'shirt'], [/\btop\b/, 'tee'],
 ];
 /** The kind of item a name speaks of. */
