@@ -8,7 +8,9 @@ import { within } from '../app/ready';
 import { flatWidth, type Made, TYPES, typeOf } from '../app/types';
 import { makeBlank, sew } from '../engine/blank';
 import { tileOf } from '../engine/fabric';
-import { bestSwath, findItem, likeness, placed, SPOTS } from '../engine/find';
+import { bestSwath, findItem, likeness, lopsided, placed, SPOTS } from '../engine/find';
+import { lab } from '../engine/colourcut';
+import { assemble } from '../engine/parts';
 import { makePattern, type Kind, type P2 } from '../engine/pattern';
 import { fill, type Pic } from '../engine/pixels';
 import { ReadyMade } from '../ui/Ready';
@@ -55,7 +57,23 @@ it('takes clean cloth at about its real size, and sees a print', () => {
 it('takes creases out of plain cloth, and keeps stripes', () => {
   const spread = (p: Pic) => { const v: number[] = []; for (let i = 0; i < p.data.length; i += 4) v.push(p.data[i + 1]!); const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length); };
   const creased = paint(256, 256, (x, y) => { const k = 1 + 0.3 * Math.exp(-(((x - 70 - y * 0.3) / 14) ** 2)) - 0.25 * Math.exp(-(((x - 200 + y * 0.1) / 22) ** 2)) + 0.2 * Math.exp(-(((y - 150 + x * 0.2) / 12) ** 2)); return [110 * k, 100 * k, 90 * k]; }), stripes = paint(256, 256, (_, y) => (y % 32 < 16 ? [230, 230, 225] : [40, 50, 90]));
-  expect(spread(tileOf(creased).tile)).toBeLessThan(spread(creased) * 0.35); expect(spread(tileOf(stripes).tile)).toBeGreaterThan(spread(stripes) * 0.8);
+  expect(tileOf(creased).plain).toBe(true); expect(tileOf(stripes).plain).toBe(false); expect(spread(tileOf(creased).tile)).toBeLessThan(spread(creased) * 0.12); expect(spread(tileOf(creased, false).tile)).toBeGreaterThan(spread(creased) * 0.35); expect(spread(tileOf(stripes).tile)).toBeGreaterThan(spread(stripes) * 0.8);
+});
+it('keeps a print that does not repeat evenly', () => {
+  const at = [[40, 50], [150, 30], [220, 120], [90, 140], [180, 210], [40, 220]] as const, dots = paint(256, 256, (x, y) => (at.some(([u, v]) => Math.hypot(x - u, y - v) < 24) ? [245, 245, 240] : [30, 60, 110])), t = tileOf(dots);
+  let light = 0; for (let i = 0; i < t.tile.data.length; i += 4) light += +(t.tile.data[i]! > 200); expect(t.plain).toBe(false); expect(light / (t.tile.data.length / 4)).toBeGreaterThan(0.08);
+});
+it('sees a second garment on one side by its colour', () => {
+  const s = scene('top', () => [150, 40, 60], [[0.02, 0.3], [0.3, 0.3], [0.3, 0.98], [0.02, 0.98]]), { L, w, h } = lab(s.photo, 200), on = (m: Float32Array) => Uint8Array.from({ length: w * h }, (_, i) => m[Math.floor(((i / w) | 0) * s.h / h) * s.w + Math.floor((i % w) * s.w / w)]!);
+  expect(lopsided(on(s.truth), L, w, h)).toBeLessThan(0.05); expect(lopsided(on(s.both), L, w, h)).toBeGreaterThan(0.1);
+});
+it('takes the cloth, a band and a logo from the photo, and leaves its open front, its folds and its collar', () => {
+  const b = makeBlank('top', fitShape('jacket', { sleeve: 'long', long: 'regular', neck: 'collar', front: 'buttons' }), 57, 1, body, true, 700), navy: C = [30, 40, 80], red: C = [190, 30, 40], W = 300, H = 360;
+  // An open jacket with a red band and a small white logo, a pale top in the opening, and a dark fold down one side.
+  const photo = paint(W, H, (x, y) => (Math.abs(x - 150) < 22 ? [225, 220, 210] : Math.hypot(x - 215, y - 95) < 12 ? [250, 250, 250] : y > 170 && y < 225 ? red : Math.abs(x - 70) < 5 ? [14, 18, 38] : navy)), at: [P2, P2, P2, P2] = [[0, 0], [W, 0], [W, H], [0, H]];
+  const o = assemble(b, { body: { photo, at }, sleeve: null, rear: null, match: true, light: 1, cloth: { tile: paint(64, 64, () => navy), lay: { cm: 10, turn: 0, light: 1 } } }), count = (p: Pic, f: (r: number, g: number, z: number) => boolean) => { const m = fill(b.outline, b.w, b.h); let n = 0; for (let i = 0; i < m.length; i++) if (m[i] && f(p.data[i * 4]!, p.data[i * 4 + 1]!, p.data[i * 4 + 2]!)) n++; return n / m.reduce((x, y) => x + y, 0); };
+  const isRed = (r: number, g: number) => r > 120 && g < 80, pale = (r: number, g: number, z: number) => r > 200 && g > 190 && z > 180;
+  expect(count(o.front, isRed)).toBeGreaterThan(0.05); expect(count(o.back, isRed)).toBeGreaterThan(0.05); expect(count(o.front, pale)).toBeGreaterThan(0.0008); expect(count(o.front, pale)).toBeLessThan(0.02); expect(count(o.back, pale)).toBe(0);
 });
 it('keeps both ways of putting a photo on the shape, and swaps them', () => {
   const q: P2[] = [[0.2, 0.1], [0.8, 0.1], [0.8, 0.9], [0.2, 0.9]], raw = { way: 'fabric', wide: 20, span: 0.5, turn: 0, light: 1.2, shape: {}, other: { way: 'parts', body: q, sleeve: null, rear: null, match: true, light: 1, shape: {} } };
