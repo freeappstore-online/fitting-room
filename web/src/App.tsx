@@ -34,7 +34,7 @@ function About() {
       <p><strong>Your photos stay on this device.</strong> Your face, body and clothes are found and cut out by the app itself, on your phone. Nothing is uploaded.</p>
       <p><strong>Clothes from online.</strong> A picture you choose or paste stays here too. A link is opened straight from the shop, which sees that as any other visit. If you let an AI look for an item, only the link or the words you typed go to OpenAI, with your own key. Fitting Room is not connected to any shop, and it buys nothing.</p>
       <Notes />
-      <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models; the one that takes clothes off a model’s photo is downloaded from Google the first time.</p>
+      <p>The body is built from MakeHuman data, and the sample clothes come from the Clothing dataset; both are free of copyright (CC0). Photo recognition uses Google’s MediaPipe models, which come with the app.</p>
     </div>
   );
 }

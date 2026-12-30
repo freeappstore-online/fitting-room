@@ -22,7 +22,7 @@ export function Details({ info, set, onBack, backBusy, hasBack, sizes, made = fa
         <>
           <div>
             <p className="mb-1.5 text-sm font-semibold">How does it fit you?</p>
-            <Choices label="How it fits" options={[{ id: 'snug', label: 'Snug' }, { id: 'regular', label: 'Regular' }, { id: 'loose', label: 'Loose' }, { id: 'measured', label: 'I’ll measure it' }]} value={info.size.how === 'measured' ? 'measured' : info.size.ease} onPick={(v) => set({ size: v === 'measured' ? { how: 'measured', cm: info.size.how === 'measured' ? info.size.cm : 0 } : { how: 'fits', ease: v } })} />
+            <Choices label="How it fits" options={[{ id: 'snug', label: 'Snug' }, { id: 'regular', label: 'Regular' }, { id: 'loose', label: 'Loose' }, { id: 'oversized', label: 'Oversized' }, { id: 'measured', label: 'I’ll measure it' }]} value={info.size.how === 'measured' ? 'measured' : info.size.ease} onPick={(v) => set({ size: v === 'measured' ? { how: 'measured', cm: info.size.how === 'measured' ? info.size.cm : 0 } : { how: 'fits', ease: v } })} />
             {info.size.how === 'measured'
               ? <div className="mt-3 max-w-60"><Measure needed label="Flat width" hint={`Lay it flat and measure ${WHERE(info.type)}.`} min={15} max={120} value={info.size.cm || undefined} onSet={(cm) => { if (cm) set({ size: { how: 'measured', cm } }); }} /></div>
               : <p className="mt-2 text-sm text-muted">Measuring is what makes the fit real. Without it, the item is sized to match what you pick here.</p>}
