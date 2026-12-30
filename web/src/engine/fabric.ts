@@ -165,3 +165,14 @@ export function makeTile(photo: Pic): Tile {
   const tile = flip(wrapX(flip(wrapX(wide, W)), H));
   return { tile, span: W / photo.width, turned: deg, repeats: A.ok && B.ok };
 }
+
+/** A tile from a piece of a whole garment. Such a piece has creases, which would come back like a pattern, so they are taken out where the cloth has no pattern of its own. */
+export function tileOf(p: Pic): Tile { const t = makeTile(p); return t.repeats ? t : makeTile(calm(p)); }
+function calm(p: Pic): Pic {
+  const w = p.width, h = p.height, n = w * h, r = Math.max(2, Math.round(Math.min(w, h) / 30)), o = pic(w, h);
+  const log = [0, 1, 2].map((c) => Float32Array.from({ length: n }, (_, i) => Math.log(lin(p.data[i * 4 + c]!) + 0.008))), soft = log.map((a) => blur(a, w, h, r, 2)), mean = soft.map((a) => a.reduce((x, y) => x + y, 0) / n);
+  // Big patches of clearly different light are two cloths or a print after all.
+  const sd = Math.sqrt(soft[1]!.reduce((x, y) => x + (y - mean[1]!) ** 2, 0) / n), much = 0.95 * Math.min(Math.max((0.85 - sd) / 0.2, 0), 1);
+  for (let i = 0; i < n; i++) { for (let c = 0; c < 3; c++) { const v = log[c]![i]!, m = soft[c]![i]!; o.data[i * 4 + c] = toByte(Math.min(1, Math.max(0, Math.exp(v + (mean[c]! - m) * much - Math.min(Math.max(v - m, -0.5), 0.5) * 0.3 * much) - 0.008))); } o.data[i * 4 + 3] = 255; }
+  return o;
+}
