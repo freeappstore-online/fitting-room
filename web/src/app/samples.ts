@@ -12,9 +12,11 @@ const fetchList = async () => {
 };
 /** Kinds of clothes there is a practice photo for. */
 export const canPractise = (type: TypeId) => ['top', 'trousers', 'skirt', 'shoe'].includes(typeOf(type).kind);
+/** The sample that looks most like a kind that has none of its own. */
+const LIKE: Partial<Record<TypeId, TypeId>> = { blazer: 'jacket', coat: 'jacket', jumper: 'jacket', longsleeve: 'jacket' };
 /** A sample laid on a plain floor, like a photo from above, to try the scan with. */
 export async function practicePhoto(type: TypeId): Promise<HTMLCanvasElement> {
-  const l = await fetchList(), s = l.find((x) => x.type === type) ?? l.find((x) => typeOf(x.type).kind === typeOf(type).kind);
+  const l = await fetchList(), s = l.find((x) => x.type === type) ?? l.find((x) => x.type === LIKE[type]) ?? l.find((x) => typeOf(x.type).kind === typeOf(type).kind);
   if (!s) throw new Error('There is no sample of that kind to practise with.');
   const r = await fetch(`${import.meta.env.BASE_URL}samples/${s.id}.jpg`); if (!r.ok) throw new Error('A sample picture could not be loaded. Try again.');
   const pic = await openPhoto(await r.blob(), 1280), k = 720 / Math.max(s.w, s.h), w = Math.round(s.w * k), h = Math.round(s.h * k), c = canvasOf(w + 240, h + 240), g = c.getContext('2d');

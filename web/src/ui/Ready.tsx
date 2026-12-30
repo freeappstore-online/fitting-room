@@ -5,7 +5,7 @@ import { picture, useData } from '../app/data';
 import { useFreeTools } from '../app/cutout';
 import { drawing, type Fit, fitsOf, usualFit } from '../app/fits';
 import { makeReady } from '../app/make';
-import { blobOf, openPhoto } from '../app/pics';
+import { blobOf, canvasOf, openPhoto } from '../app/pics';
 import { type Look, lookFor, shade } from '../app/ready';
 import { canPractise, practicePhoto } from '../app/samples';
 import { type TypeId, typeOf } from '../app/types';
@@ -15,13 +15,19 @@ import { Button, Notice, PhotoButton, says } from './bits';
 import { TypePicker } from './Details';
 import type { Go } from './MirrorScreen';
 
-const low = (type: TypeId) => typeOf(type).label.replace(/^[A-SU-Z]/, (c) => c.toLowerCase());
+const low = (type: TypeId) => typeOf(type).label.replace(/^(?!T-)[A-Z]/, (c) => c.toLowerCase());
 /** Trousers and shorts are "them", everything else is "it". */
 const it = (type: TypeId) => (type === 'trousers' || type === 'shorts' ? 'them' : 'it');
 
+/** A scanned item on a plain ground: its saved picture carries stretched cloth all round it, which isn't meant to be seen. */
+function onPlain(c: HTMLCanvasElement, line: [number, number][]) {
+  const o = canvasOf(c.width, c.height), g = o.getContext('2d'); if (!g) return c;
+  g.fillStyle = 'rgb(196 184 167)'; g.fillRect(0, 0, o.width, o.height); g.beginPath(); line.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.clip(); g.drawImage(c, 0, 0);
+  return o;
+}
 export function ReadyMade({ go, again, where, onFabric }: { go: Go; again?: string | undefined; where: ReactNode; onFabric: () => void }) {
   const old = useData().items.find((i) => i.id === again), [picked, setType] = useState<TypeId>(), type = picked ?? (old && typeOf(old.type).kind !== 'shoe' ? old.type : undefined), [fits, setFits] = useState<Partial<Record<TypeId, string>>>({});
-  const [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [look, setLook] = useState<Look | null>(null), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), turn = useRef(0), practice = useRef(false), known = useRef<{ data: Float32Array; w: number; h: number } | undefined>(undefined);
+  const [photo, setPhoto] = useState<HTMLCanvasElement | null>(null), [look, setLook] = useState<Look | null>(null), [busy, setBusy] = useState(''), [bad, setBad] = useState(''), turn = useRef(0), practice = useRef(false), known = useRef<{ data: Float32Array; w: number; h: number; view: HTMLCanvasElement } | undefined>(undefined);
   const all = type ? fitsOf(type) : [], fit = type && (all.find((f) => f.id === fits[type]) ?? usualFit(type));
   useFreeTools();
   useEffect(() => (photo ? pwa?.addBusyGuard(() => true) : undefined), [photo]);
@@ -38,7 +44,7 @@ export function ReadyMade({ go, again, where, onFabric }: { go: Go; again?: stri
   /** A scanned item has its photo already, cut out. */
   const reuse = async () => {
     setBusy('Opening its photo'); setBad('');
-    try { const b = old && await picture(`${old.id}:front`); if (!old || !b) throw new Error('Its photo is missing on this device. Take a new one.'); const c = await openPhoto(blobOf(b), 1280), k = c.width / old.w; known.current = { data: fill(old.outline.map(([x, y]): [number, number] => [x * k, y * k]), c.width, c.height), w: c.width, h: c.height }; show(c); } catch (e) { setBad(says(e)); setBusy(''); }
+    try { const b = old && await picture(`${old.id}:front`); if (!old || !b) throw new Error('Its photo is missing on this device. Take a new one.'); const c = await openPhoto(blobOf(b), 1280), k = c.width / old.w, line = old.outline.map(([x, y]): [number, number] => [x * k, y * k]); known.current = { data: fill(line, c.width, c.height), w: c.width, h: c.height, view: onPlain(c, line) }; show(c); } catch (e) { setBad(says(e)); setBusy(''); }
   };
   const pickType = (t: TypeId) => { setType(t); if (photo && t !== type) { setLook(null); void find(photo, t); } };
   const put = async () => {
@@ -53,7 +59,7 @@ export function ReadyMade({ go, again, where, onFabric }: { go: Go; again?: stri
   if (photo && type && fit) return (
     <div>
       <PageHeader title={title} />
-      <Lit photo={photo} look={look} label={`Tap the ${low(type)} in the photo`} onTap={known.current ? undefined : (x, y) => void find(photo, type, [x, y])} />
+      <Lit photo={known.current?.view ?? photo} look={look} label={`Tap the ${low(type)} in the photo`} onTap={known.current ? undefined : (x, y) => void find(photo, type, [x, y])} />
       {status}
       {!busy && !bad && (!look ? <div className="mt-3"><Notice><p>The app couldn’t find the {low(type)} in this photo. Tap {it(type)}, or use another photo.</p></Notice></div>
         : !look.sure ? <div className="mt-3"><Notice><p>The app isn’t sure that the lit part is the {low(type)}. If it isn’t, tap the {low(type)} in the photo.</p></Notice></div>
